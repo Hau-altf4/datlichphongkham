@@ -17,45 +17,28 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
-import com.phongkham.app.database.AppointmentDao;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.DoctorDao;
-import com.phongkham.app.models.Appointment;
-import com.phongkham.app.models.Doctor;
-import com.phongkham.app.models.User;
+import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
-import com.phongkham.app.utils.SessionManager;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 public class OwnerDoctorIncomeActivity extends AppCompatActivity {
-    private SessionManager sessionManager;
-    private DoctorDao doctorDao;
-    private AppointmentDao appointmentDao;
-    private AuditLogDao auditLogDao;
-
     private ImageView ivBack;
     private TextView tvTotalDoctorPayout, tvTotalClinicRetained;
     private RecyclerView rvDoctorIncome;
 
-    private List<Doctor> doctorList = new ArrayList<>();
-    private final Map<Integer, Integer> doctorApptCountMap = new HashMap<>();
-    private final Map<Integer, Double> doctorRevenueMap = new HashMap<>();
-    private final Map<Integer, Integer> doctorCommissionRateMap = new HashMap<>();
+    private final List<JSONObject> doctorRows = new ArrayList<>();
     private DoctorIncomeAdapter adapter;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_owner_doctor_income);
-
-        sessionManager = new SessionManager(this);
-        doctorDao = new DoctorDao(this);
-        appointmentDao = new AppointmentDao(this);
-        auditLogDao = new AuditLogDao(this);
 
         initViews();
         loadDoctorIncomeData();
@@ -72,41 +55,30 @@ public class OwnerDoctorIncomeActivity extends AppCompatActivity {
     }
 
     private void loadDoctorIncomeData() {
-        doctorList = doctorDao.getAllDoctors();
-        List<Appointment> allAppts = appointmentDao.getAllAppointments();
+        TcpClient.sendRequest("OWNER_DOCTOR_INCOME_LIST", null, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                tvTotalDoctorPayout.setText(DateTimeUtils.formatCurrency(response.optDouble("totalPayout", 0)));
+                tvTotalClinicRetained.setText(DateTimeUtils.formatCurrency(response.optDouble("totalRetained", 0)));
 
-        doctorApptCountMap.clear();
-        doctorRevenueMap.clear();
-
-        for (Appointment a : allAppts) {
-            int docId = a.getDoctorId();
-            doctorApptCountMap.put(docId, doctorApptCountMap.getOrDefault(docId, 0) + 1);
-            double fee = a.getFee() > 0 ? a.getFee() : 200000;
-            doctorRevenueMap.put(docId, doctorRevenueMap.getOrDefault(docId, 0.0) + fee);
-        }
-
-        double totalPayout = 0;
-        double totalRetained = 0;
-
-        for (Doctor d : doctorList) {
-            if (!doctorCommissionRateMap.containsKey(d.getId())) {
-                doctorCommissionRateMap.put(d.getId(), 70); // Mặc định 70% cho bác sĩ
+                doctorRows.clear();
+                JSONArray rows = response.optJSONArray("data");
+                for (int i = 0; rows != null && i < rows.length(); i++) {
+                    JSONObject row = rows.optJSONObject(i);
+                    if (row != null) doctorRows.add(row);
+                }
+                adapter = new DoctorIncomeAdapter();
+                rvDoctorIncome.setAdapter(adapter);
             }
-            int rate = doctorCommissionRateMap.get(d.getId());
-            double rev = doctorRevenueMap.getOrDefault(d.getId(), 0.0);
-            if (rev == 0) rev = 800000; // Baseline demo revenue if empty
-            double payout = rev * rate / 100.0;
-            double retained = rev - payout;
 
-            totalPayout += payout;
-            totalRetained += retained;
-        }
-
-        tvTotalDoctorPayout.setText(DateTimeUtils.formatCurrency(totalPayout));
-        tvTotalClinicRetained.setText(DateTimeUtils.formatCurrency(totalRetained));
-
-        adapter = new DoctorIncomeAdapter();
-        rvDoctorIncome.setAdapter(adapter);
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(OwnerDoctorIncomeActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 
     class DoctorIncomeAdapter extends RecyclerView.Adapter<DoctorIncomeAdapter.ViewHolder> {
@@ -119,32 +91,30 @@ public class OwnerDoctorIncomeActivity extends AppCompatActivity {
 
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-            Doctor doc = doctorList.get(position);
-            holder.tvDoctorItemName.setText((doc.getDegree() != null ? doc.getDegree() + " " : "") + doc.getFullName());
-            holder.tvDoctorItemSpecialty.setText("Chuyên khoa " + doc.getSpecialtyName());
+            JSONObject doc = doctorRows.get(position);
+            int docId = doc.optInt("id");
+            String fullName = doc.optString("fullName");
+            String degree = doc.optString("degree");
+            String specialty = doc.optString("specialtyName");
+            int rate = doc.optInt("commissionRate", 70);
+            int count = doc.optInt("appointmentCount", 0);
+            double rev = doc.optDouble("revenue", 0);
+            double takeHome = doc.optDouble("payout", 0);
 
-            int rate = doctorCommissionRateMap.getOrDefault(doc.getId(), 70);
+            holder.tvDoctorItemName.setText((degree.isEmpty() ? "" : degree + " ") + fullName);
+            holder.tvDoctorItemSpecialty.setText("Chuyên khoa " + specialty);
             holder.tvDoctorCommissionRate.setText("Hoa hồng: " + rate + "%");
-
-            int count = doctorApptCountMap.getOrDefault(doc.getId(), 0);
-            if (count == 0) count = 4;
             holder.tvDoctorTotalAppointments.setText(count + " ca");
-
-            double rev = doctorRevenueMap.getOrDefault(doc.getId(), 0.0);
-            if (rev == 0) rev = count * doc.getConsultationFee();
-            if (rev == 0) rev = 800000;
             holder.tvDoctorGeneratedRevenue.setText(DateTimeUtils.formatCurrency(rev));
-
-            double takeHome = rev * rate / 100.0;
             holder.tvDoctorTakeHomePay.setText(DateTimeUtils.formatCurrency(takeHome));
 
-            holder.btnAdjustCommission.setOnClickListener(v -> showAdjustRateDialog(doc, rate));
-            holder.btnPayoutDoctor.setOnClickListener(v -> showPayoutConfirmDialog(doc, takeHome));
+            holder.btnAdjustCommission.setOnClickListener(v -> showAdjustRateDialog(docId, fullName, rate));
+            holder.btnPayoutDoctor.setOnClickListener(v -> showPayoutConfirmDialog(docId, fullName, takeHome));
         }
 
         @Override
         public int getItemCount() {
-            return doctorList.size();
+            return doctorRows.size();
         }
 
         class ViewHolder extends RecyclerView.ViewHolder {
@@ -166,12 +136,12 @@ public class OwnerDoctorIncomeActivity extends AppCompatActivity {
         }
     }
 
-    private void showAdjustRateDialog(Doctor doc, int currentRate) {
+    private void showAdjustRateDialog(int docId, String fullName, int currentRate) {
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle("Tùy chỉnh tỷ lệ hoa hồng");
 
         final EditText etRate = new EditText(this);
-        etRate.setHint("Nhập tỷ lệ % bác sĩ nhận (e.g. 70, 75, 80)");
+        etRate.setHint("Nhập tỷ lệ % bác sĩ nhận (0 - 100)");
         etRate.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         etRate.setText(String.valueOf(currentRate));
         builder.setView(etRate);
@@ -179,15 +149,25 @@ public class OwnerDoctorIncomeActivity extends AppCompatActivity {
         builder.setPositiveButton("Cập nhật", (dialog, which) -> {
             try {
                 int newRate = Integer.parseInt(etRate.getText().toString().trim());
-                if (newRate >= 0 && newRate <= 100) {
-                    doctorCommissionRateMap.put(doc.getId(), newRate);
-                    auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_OWNER,
-                            "ĐIỀU CHỈNH HOA HỒNG BS", "Chủ phòng khám điều chỉnh hoa hồng " + doc.getFullName() + " thành " + newRate + "%");
-                    Toast.makeText(this, "Đã cập nhật tỷ lệ " + newRate + "% cho bác sĩ " + doc.getFullName(), Toast.LENGTH_SHORT).show();
-                    loadDoctorIncomeData();
-                } else {
-                    Toast.makeText(this, "Tỷ lệ phải từ 0% đến 100%!", Toast.LENGTH_SHORT).show();
-                }
+                JSONObject data = new JSONObject();
+                data.put("doctorId", docId);
+                data.put("rate", newRate);
+                TcpClient.sendRequest("DOCTOR_COMMISSION_SET", data, new TcpClient.ResponseCallback() {
+                    @Override
+                    public void onSuccess(JSONObject response) {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(OwnerDoctorIncomeActivity.this,
+                                "Đã cập nhật tỷ lệ " + newRate + "% cho bác sĩ " + fullName, Toast.LENGTH_SHORT).show();
+                        loadDoctorIncomeData();
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        if (!isFinishing() && !isDestroyed()) {
+                            Toast.makeText(OwnerDoctorIncomeActivity.this, message, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
             } catch (Exception e) {
                 Toast.makeText(this, "Giá trị không hợp lệ!", Toast.LENGTH_SHORT).show();
             }
@@ -196,14 +176,33 @@ public class OwnerDoctorIncomeActivity extends AppCompatActivity {
         builder.show();
     }
 
-    private void showPayoutConfirmDialog(Doctor doc, double amount) {
+    private void showPayoutConfirmDialog(int docId, String fullName, double amount) {
         new AlertDialog.Builder(this)
                 .setTitle("Xác nhận chi trả thu nhập")
-                .setMessage("Chủ phòng khám xác nhận thanh toán số tiền: " + DateTimeUtils.formatCurrency(amount) + "\ncho " + doc.getFullName() + "?\n\n(Hệ thống sẽ ghi nhận phiếu chi lương và khấu trừ thu nhập)")
+                .setMessage("Chủ phòng khám xác nhận thanh toán số tiền: " + DateTimeUtils.formatCurrency(amount)
+                        + "\ncho " + fullName + "?")
                 .setPositiveButton("Xác nhận chi trả", (dialog, which) -> {
-                    auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_OWNER,
-                            "CHI TRẢ THU NHẬP BÁC SĨ", "Đã thanh toán " + DateTimeUtils.formatCurrency(amount) + " cho " + doc.getFullName());
-                    Toast.makeText(this, "🎉 Đã chi trả thành công " + DateTimeUtils.formatCurrency(amount) + " cho " + doc.getFullName() + "!", Toast.LENGTH_LONG).show();
+                    JSONObject data = new JSONObject();
+                    try {
+                        data.put("doctorId", docId);
+                        data.put("amount", amount);
+                    } catch (JSONException ignored) {}
+                    TcpClient.sendRequest("DOCTOR_PAYOUT_LOG", data, new TcpClient.ResponseCallback() {
+                        @Override
+                        public void onSuccess(JSONObject response) {
+                            if (!isFinishing() && !isDestroyed()) {
+                                Toast.makeText(OwnerDoctorIncomeActivity.this,
+                                        "Đã ghi nhận chi trả " + DateTimeUtils.formatCurrency(amount) + " cho " + fullName + "!", Toast.LENGTH_LONG).show();
+                            }
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            if (!isFinishing() && !isDestroyed()) {
+                                Toast.makeText(OwnerDoctorIncomeActivity.this, message, Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
                 })
                 .setNegativeButton("Hủy", null)
                 .show();

@@ -18,7 +18,7 @@ import com.phongkham.app.R;
 import com.phongkham.app.adapters.AppointmentAdapter;
 import com.phongkham.app.models.Appointment;
 import com.phongkham.app.models.User;
-import com.phongkham.app.network.ClinicApi;
+import com.phongkham.app.network.ClinicSocketService;
 import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
 
@@ -80,7 +80,7 @@ public class DoctorAppointmentsActivity extends AppCompatActivity {
 
     private void loadAppointments() {
         String date = selectedDate;
-        ClinicApi.listAppointments("GET_DOCTOR_APPOINTMENTS", date, new ClinicApi.ListCallback() {
+        ClinicSocketService.listAppointments("GET_DOCTOR_APPOINTMENTS", date, new ClinicSocketService.ListCallback() {
             @Override public void onLoaded(List<Appointment> rows) {
                 if (isFinishing() || !date.equals(selectedDate)) return;
                 appointmentList = rows;
@@ -98,11 +98,11 @@ public class DoctorAppointmentsActivity extends AppCompatActivity {
         if (appointmentList.isEmpty()) {
             rvDoctorAppointments.setVisibility(View.GONE);
             tvDoctorEmptyState.setVisibility(View.VISIBLE);
-            tvAppointmentCount.setText("Danh sách ca khám ngày " + selectedDate + " (0 ca):");
+            tvAppointmentCount.setText("Danh sÃ¡ch ca khÃ¡m ngÃ y " + selectedDate + " (0 ca):");
         } else {
             rvDoctorAppointments.setVisibility(View.VISIBLE);
             tvDoctorEmptyState.setVisibility(View.GONE);
-            tvAppointmentCount.setText("Danh sách ca khám ngày " + selectedDate + " (" + appointmentList.size() + " bệnh nhân):");
+            tvAppointmentCount.setText("Danh sÃ¡ch ca khÃ¡m ngÃ y " + selectedDate + " (" + appointmentList.size() + " bá»‡nh nhÃ¢n):");
 
             adapter = new AppointmentAdapter(this, appointmentList, User.ROLE_DOCTOR, new AppointmentAdapter.OnAppointmentActionListener() {
                 @Override
@@ -114,10 +114,10 @@ public class DoctorAppointmentsActivity extends AppCompatActivity {
                 public void onSecondaryAction(Appointment appointment) {
                     if (Appointment.STATUS_ARRIVED.equals(appointment.getStatus())) {
                         new AlertDialog.Builder(DoctorAppointmentsActivity.this)
-                                .setTitle("Xác nhận bệnh nhân vắng mặt")
-                                .setPositiveButton("Báo vắng", (dialog, which) ->
+                                .setTitle("XÃ¡c nháº­n bá»‡nh nhÃ¢n váº¯ng máº·t")
+                                .setPositiveButton("BÃ¡o váº¯ng", (dialog, which) ->
                                         updateExamStatus(appointment, Appointment.STATUS_NO_SHOW, DoctorAppointmentsActivity.this::loadAppointments))
-                                .setNegativeButton("Quay lại", null).show();
+                                .setNegativeButton("Quay láº¡i", null).show();
                     }
                 }
 
@@ -137,7 +137,7 @@ public class DoctorAppointmentsActivity extends AppCompatActivity {
         } else if (Appointment.STATUS_ARRIVED.equals(status)) {
             updateExamStatus(appointment, Appointment.STATUS_IN_PROGRESS, () -> showExam(appointment));
         } else {
-            Toast.makeText(this, "Lịch hẹn chưa sẵn sàng để khám.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Lá»‹ch háº¹n chÆ°a sáºµn sÃ ng Ä‘á»ƒ khÃ¡m.", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -148,7 +148,7 @@ public class DoctorAppointmentsActivity extends AppCompatActivity {
     }
 
     private void updateExamStatus(Appointment appointment, String status, Runnable onSuccess) {
-        ClinicApi.appointmentAction("APPOINTMENT_UPDATE_STATUS", appointment.getId(), "status", status,
+        ClinicSocketService.appointmentAction("APPOINTMENT_UPDATE_STATUS", appointment.getId(), "status", status,
                 new TcpClient.ResponseCallback() {
                     @Override public void onSuccess(org.json.JSONObject response) { onSuccess.run(); }
                     @Override public void onError(String message) {

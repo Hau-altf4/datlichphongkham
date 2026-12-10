@@ -11,12 +11,11 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.phongkham.app.R;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.InvoiceDao;
 import com.phongkham.app.models.Appointment;
-import com.phongkham.app.models.Review;
-import com.phongkham.app.models.User;
-import com.phongkham.app.utils.SessionManager;
+import com.phongkham.app.network.TcpClient;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public class ReviewDoctorActivity extends AppCompatActivity {
     private ImageView ivBack;
@@ -25,9 +24,6 @@ public class ReviewDoctorActivity extends AppCompatActivity {
     private EditText etComment;
     private Button btnSubmitReview;
 
-    private InvoiceDao invoiceDao;
-    private AuditLogDao auditLogDao;
-    private SessionManager sessionManager;
     private Appointment appointment;
 
     @Override
@@ -35,9 +31,6 @@ public class ReviewDoctorActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_review_doctor);
 
-        invoiceDao = new InvoiceDao(this);
-        auditLogDao = new AuditLogDao(this);
-        sessionManager = new SessionManager(this);
         appointment = (Appointment) getIntent().getSerializableExtra("appointment");
 
         initViews();
@@ -54,17 +47,28 @@ public class ReviewDoctorActivity extends AppCompatActivity {
     }
 
     private void displayData() {
-        if (appointment != null) {
-            tvReviewDoctorInfo.setText("Đánh giá buổi khám với: " + appointment.getDoctorName() + " (" + appointment.getSpecialtyName() + ")\nNgày khám: " + appointment.getAppointmentDate());
-            
-            // Check if already reviewed
-            Review existing = invoiceDao.getReviewByAppointmentId(appointment.getId());
-            if (existing != null) {
-                ratingBar.setRating(existing.getRating());
-                etComment.setText(existing.getComment());
-                btnSubmitReview.setText("CẬP NHẬT ĐÁNH GIÁ");
+        if (appointment == null) return;
+        tvReviewDoctorInfo.setText("Đánh giá buổi khám với: " + appointment.getDoctorName()
+                + " (" + appointment.getSpecialtyName() + ")\nNgày khám: " + appointment.getAppointmentDate());
+
+        JSONObject req = new JSONObject();
+        try { req.put("appointmentId", appointment.getId()); } catch (JSONException ignored) {}
+
+        TcpClient.sendRequest("REVIEW_GET", req, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                JSONObject existing = response.optJSONObject("data");
+                if (existing != null) {
+                    ratingBar.setRating((float) existing.optDouble("rating", 5.0));
+                    etComment.setText(existing.optString("comment"));
+                    btnSubmitReview.setText("CẬP NHẬT ĐÁNH GIÁ");
+                }
             }
-        }
+
+            @Override
+            public void onError(String message) {}
+        });
     }
 
     private void setupListeners() {
@@ -74,23 +78,29 @@ public class ReviewDoctorActivity extends AppCompatActivity {
             float rating = ratingBar.getRating();
             String comment = etComment.getText().toString().trim();
 
-            Review r = new Review();
-            r.setAppointmentId(appointment.getId());
-            r.setPatientId(sessionManager.getUserId());
-            r.setPatientName(sessionManager.getFullName());
-            r.setDoctorId(appointment.getDoctorId());
-            r.setRating(rating);
-            r.setComment(comment);
+            JSONObject data = new JSONObject();
+            try {
+                data.put("appointmentId", appointment.getId());
+                data.put("rating", rating);
+                data.put("comment", comment);
+            } catch (JSONException ignored) {}
 
-            boolean ok = invoiceDao.addReview(r);
-            if (ok) {
-                auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_PATIENT,
-                        "ĐÁNH GIÁ DỊCH VỤ", "Đánh giá " + rating + " sao cho buổi khám " + appointment.getAppointmentCode());
-                Toast.makeText(this, "Cảm ơn bạn đã gửi đánh giá và đóng góp ý kiến!", Toast.LENGTH_SHORT).show();
-                finish();
-            } else {
-                Toast.makeText(this, "Không thể lưu đánh giá. Vui lòng thử lại!", Toast.LENGTH_SHORT).show();
-            }
+            TcpClient.sendRequest("REVIEW_SAVE", data, new TcpClient.ResponseCallback() {
+                @Override
+                public void onSuccess(JSONObject response) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(ReviewDoctorActivity.this,
+                            "Cảm ơn bạn đã gửi đánh giá lên Server TCP!", Toast.LENGTH_SHORT).show();
+                    finish();
+                }
+
+                @Override
+                public void onError(String message) {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(ReviewDoctorActivity.this, message, Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
         });
     }
 }

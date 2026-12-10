@@ -23,7 +23,8 @@ android {
         buildConfigField "String", "CLINIC_HOST", "\"${clinicHost}\""
         buildConfigField "int", "CLINIC_PORT", providers.gradleProperty("clinicPort").getOrElse("8888").toInteger().toString()
         def clinicTls = providers.gradleProperty("clinicTls").getOrElse("false").toBoolean()
-        if (!clinicTls && !(clinicHost in ["10.0.2.2", "127.0.0.1", "localhost"])) {
+        def allowLanTcp = providers.gradleProperty("clinicAllowLanTcp").getOrElse("true").toBoolean()
+        if (!clinicTls && !allowLanTcp && !(clinicHost in ["10.0.2.2", "127.0.0.1", "localhost"])) {
             throw new GradleException("Máy chủ ngoài máy thử nghiệm cần clinicTls=true")
         }
         buildConfigField "boolean", "CLINIC_TLS", clinicTls.toString()

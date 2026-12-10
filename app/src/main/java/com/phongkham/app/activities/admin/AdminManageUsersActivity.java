@@ -12,11 +12,14 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
 import com.phongkham.app.adapters.UserAdapter;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.UserDao;
 import com.phongkham.app.models.User;
-import com.phongkham.app.utils.SessionManager;
+import com.phongkham.app.network.ClinicSocketService;
+import com.phongkham.app.network.TcpClient;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
 import java.util.List;
 
 public class AdminManageUsersActivity extends AppCompatActivity {
@@ -24,20 +27,13 @@ public class AdminManageUsersActivity extends AppCompatActivity {
     private TextView tvUserCount;
     private RecyclerView rvAdminUsers;
 
-    private UserDao userDao;
-    private AuditLogDao auditLogDao;
-    private SessionManager sessionManager;
-    private List<User> userList;
+    private List<User> userList = new ArrayList<>();
     private UserAdapter adapter;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin_manage_users);
-
-        userDao = new UserDao(this);
-        auditLogDao = new AuditLogDao(this);
-        sessionManager = new SessionManager(this);
 
         initViews();
         loadUsers();
@@ -53,26 +49,56 @@ public class AdminManageUsersActivity extends AppCompatActivity {
     }
 
     private void loadUsers() {
-        userList = userDao.getAllUsers();
-        tvUserCount.setText("Danh sách tài khoản hệ thống (" + userList.size() + " users):");
+        TcpClient.sendRequest("ACCOUNT_LIST", null, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                userList = ClinicSocketService.readUsers(response.optJSONArray("data"));
+                tvUserCount.setText("Danh sách tài khoản hệ thống (" + userList.size() + " users):");
+                adapter = new UserAdapter(AdminManageUsersActivity.this, userList, user -> {
+                    boolean willLock = !user.isLocked();
+                    new AlertDialog.Builder(AdminManageUsersActivity.this)
+                            .setTitle(willLock ? "Khóa tài khoản" : "Mở khóa tài khoản")
+                            .setMessage("Bạn có chắc chắn muốn " + (willLock ? "KHÓA" : "MỞ KHÓA") + " tài khoản của: "
+                                    + user.getFullName() + " (" + user.getRole() + ")?")
+                            .setPositiveButton("Xác nhận", (dialog, which) -> toggleUserLock(user, willLock))
+                            .setNegativeButton("Hủy", null)
+                            .show();
+                });
+                rvAdminUsers.setAdapter(adapter);
+            }
 
-        adapter = new UserAdapter(this, userList, user -> {
-            boolean willLock = !user.isLocked();
-            new AlertDialog.Builder(this)
-                    .setTitle(willLock ? "Khóa tài khoản" : "Mở khóa tài khoản")
-                    .setMessage("Bạn có chắc chắn muốn " + (willLock ? "KHÓA" : "MỞ KHÓA") + " tài khoản của: " + user.getFullName() + " (" + user.getRole() + ")?")
-                    .setPositiveButton("Xác nhận", (dialog, which) -> {
-                        boolean ok = userDao.toggleLockUser(user.getId(), willLock);
-                        if (ok) {
-                            auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_ADMIN,
-                                    "QUẢN LÝ USER", (willLock ? "Khóa" : "Mở khóa") + " tài khoản " + user.getFullName() + " (" + user.getEmail() + ")");
-                            Toast.makeText(this, (willLock ? "Đã khóa" : "Đã mở khóa") + " tài khoản thành công!", Toast.LENGTH_SHORT).show();
-                            loadUsers();
-                        }
-                    })
-                    .setNegativeButton("Hủy", null)
-                    .show();
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(AdminManageUsersActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
         });
-        rvAdminUsers.setAdapter(adapter);
+    }
+
+    private void toggleUserLock(User user, boolean willLock) {
+        JSONObject data = new JSONObject();
+        try {
+            data.put("accountId", user.getId());
+            data.put("locked", willLock);
+        } catch (JSONException ignored) {}
+
+        TcpClient.sendRequest("ACCOUNT_SET_LOCK", data, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(AdminManageUsersActivity.this,
+                        (willLock ? "Đã khóa" : "Đã mở khóa") + " tài khoản thành công!", Toast.LENGTH_SHORT).show();
+                loadUsers();
+            }
+
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(AdminManageUsersActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 }

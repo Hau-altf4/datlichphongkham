@@ -1,8 +1,5 @@
 package com.phongkham.app.activities.admin;
 
-import android.content.ContentValues;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.EditText;
@@ -12,28 +9,20 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.phongkham.app.R;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.DatabaseHelper;
-import com.phongkham.app.models.User;
-import com.phongkham.app.utils.SessionManager;
+import com.phongkham.app.network.TcpClient;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public class AdminConfigSlotsActivity extends AppCompatActivity {
     private ImageView ivBack;
     private EditText etMaxPatientsPerSlot, etMinHoursCancel, etClinicName;
     private Button btnSaveConfig;
 
-    private DatabaseHelper dbHelper;
-    private AuditLogDao auditLogDao;
-    private SessionManager sessionManager;
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin_config_slots);
-
-        dbHelper = DatabaseHelper.getInstance(this);
-        auditLogDao = new AuditLogDao(this);
-        sessionManager = new SessionManager(this);
 
         initViews();
         loadConfigs();
@@ -49,18 +38,24 @@ public class AdminConfigSlotsActivity extends AppCompatActivity {
     }
 
     private void loadConfigs() {
-        SQLiteDatabase db = dbHelper.getReadableDatabase();
-        Cursor c1 = db.rawQuery("SELECT value FROM " + DatabaseHelper.TABLE_CONFIGS + " WHERE key = 'MAX_PATIENTS_PER_SLOT'", null);
-        if (c1.moveToFirst()) etMaxPatientsPerSlot.setText(c1.getString(0));
-        c1.close();
+        TcpClient.sendRequest("CLINIC_CONFIG_GET", null, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                JSONObject data = response.optJSONObject("data");
+                if (data == null) return;
+                etMaxPatientsPerSlot.setText(String.valueOf(data.optInt("maxPatientsPerSlot", 3)));
+                etMinHoursCancel.setText(String.valueOf(data.optInt("minHoursCancel", 2)));
+                etClinicName.setText(data.optString("clinicName", "Phòng Khám Tư Nhân Lê Lợi"));
+            }
 
-        Cursor c2 = db.rawQuery("SELECT value FROM " + DatabaseHelper.TABLE_CONFIGS + " WHERE key = 'MIN_HOURS_BEFORE_CANCEL'", null);
-        if (c2.moveToFirst()) etMinHoursCancel.setText(c2.getString(0));
-        c2.close();
-
-        Cursor c3 = db.rawQuery("SELECT value FROM " + DatabaseHelper.TABLE_CONFIGS + " WHERE key = 'CLINIC_NAME'", null);
-        if (c3.moveToFirst()) etClinicName.setText(c3.getString(0));
-        c3.close();
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(AdminConfigSlotsActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 
     private void setupListeners() {
@@ -71,28 +66,36 @@ public class AdminConfigSlotsActivity extends AppCompatActivity {
             String minHours = etMinHoursCancel.getText().toString().trim();
             String name = etClinicName.getText().toString().trim();
 
-            if (maxPatients.isEmpty() || minHours.isEmpty()) {
+            if (maxPatients.isEmpty() || minHours.isEmpty() || name.isEmpty()) {
                 Toast.makeText(this, "Vui lòng không để trống các trường cấu hình!", Toast.LENGTH_SHORT).show();
                 return;
             }
 
-            SQLiteDatabase db = dbHelper.getWritableDatabase();
-            saveSingleConfig(db, "MAX_PATIENTS_PER_SLOT", maxPatients);
-            saveSingleConfig(db, "MIN_HOURS_BEFORE_CANCEL", minHours);
-            saveSingleConfig(db, "CLINIC_NAME", name);
+            JSONObject data = new JSONObject();
+            try {
+                data.put("maxPatientsPerSlot", Integer.parseInt(maxPatients));
+                data.put("minHoursCancel", Integer.parseInt(minHours));
+                data.put("clinicName", name);
+            } catch (NumberFormatException | JSONException ex) {
+                Toast.makeText(this, "Giá trị số không hợp lệ!", Toast.LENGTH_SHORT).show();
+                return;
+            }
 
-            auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_ADMIN,
-                    "CẤU HÌNH HỆ THỐNG", "Admin cập nhật: Max bệnh nhân/slot = " + maxPatients + ", Giờ hủy tối thiểu = " + minHours + "h");
+            TcpClient.sendRequest("CLINIC_CONFIG_SET", data, new TcpClient.ResponseCallback() {
+                @Override
+                public void onSuccess(JSONObject response) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(AdminConfigSlotsActivity.this, "Đã lưu cấu hình lên Server TCP thành công!", Toast.LENGTH_SHORT).show();
+                    finish();
+                }
 
-            Toast.makeText(this, "Đã lưu cấu hình quy định thành công!", Toast.LENGTH_SHORT).show();
-            finish();
+                @Override
+                public void onError(String message) {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(AdminConfigSlotsActivity.this, message, Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
         });
-    }
-
-    private void saveSingleConfig(SQLiteDatabase db, String key, String value) {
-        ContentValues cv = new ContentValues();
-        cv.put("key", key);
-        cv.put("value", value);
-        db.insertWithOnConflict(DatabaseHelper.TABLE_CONFIGS, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
     }
 }

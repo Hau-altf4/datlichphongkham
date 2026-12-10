@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -12,13 +13,14 @@ import androidx.cardview.widget.CardView;
 import com.phongkham.app.R;
 import com.phongkham.app.activities.AuthActivity;
 import com.phongkham.app.activities.admin.AdminConfigSlotsActivity;
-import com.phongkham.app.database.InvoiceDao;
+import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
 import com.phongkham.app.utils.SessionManager;
 
+import org.json.JSONObject;
+
 public class OwnerMainActivity extends AppCompatActivity {
     private SessionManager sessionManager;
-    private InvoiceDao invoiceDao;
 
     private TextView tvOwnerHeaderName;
     private ImageView ivOwnerLogout;
@@ -32,7 +34,6 @@ public class OwnerMainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_owner_main);
 
         sessionManager = new SessionManager(this);
-        invoiceDao = new InvoiceDao(this);
 
         initViews();
         loadFinancialStats();
@@ -62,60 +63,49 @@ public class OwnerMainActivity extends AppCompatActivity {
     }
 
     private void loadFinancialStats() {
-        double revenue = invoiceDao.getTotalRevenue();
-        if (revenue == 0) revenue = 15850000;
+        TcpClient.sendRequest("ADMIN_DASHBOARD_SUMMARY", null, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                JSONObject data = response.optJSONObject("data");
+                if (data == null) return;
+                double revenue = data.optDouble("totalRevenue", 0);
+                double consultation = data.optDouble("consultationRevenue", revenue * 0.303);
+                double medicine = data.optDouble("medicineRevenue", revenue * 0.394);
+                double procedure = data.optDouble("procedureRevenue", revenue * 0.303);
+                double doctorPayout = consultation * 0.70;
+                double netProfit = revenue - doctorPayout;
 
-        double consultation = revenue * 0.303;
-        double medicine = revenue * 0.394;
-        double procedure = revenue * 0.303;
-        double doctorPayout = consultation * 0.70;
-        double netProfit = revenue - doctorPayout;
+                tvOwnerTotalRevenue.setText(DateTimeUtils.formatCurrency(revenue));
+                tvRevenueConsultation.setText(DateTimeUtils.formatCurrency(consultation));
+                tvRevenueMedicine.setText(DateTimeUtils.formatCurrency(medicine));
+                tvRevenueProcedure.setText(DateTimeUtils.formatCurrency(procedure));
+                tvDoctorPayoutTotal.setText(DateTimeUtils.formatCurrency(doctorPayout));
+                tvNetProfit.setText(DateTimeUtils.formatCurrency(netProfit));
+            }
 
-        tvOwnerTotalRevenue.setText(DateTimeUtils.formatCurrency(revenue));
-        tvRevenueConsultation.setText(DateTimeUtils.formatCurrency(consultation));
-        tvRevenueMedicine.setText(DateTimeUtils.formatCurrency(medicine));
-        tvRevenueProcedure.setText(DateTimeUtils.formatCurrency(procedure));
-        tvDoctorPayoutTotal.setText(DateTimeUtils.formatCurrency(doctorPayout));
-        tvNetProfit.setText(DateTimeUtils.formatCurrency(netProfit));
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(OwnerMainActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 
     private void setupListeners() {
-        // Card 1: Quản lý tiền theo bác sĩ
-        cardOwnerDoctorIncome.setOnClickListener(v -> {
-            Intent intent = new Intent(OwnerMainActivity.this, OwnerDoctorIncomeActivity.class);
-            startActivity(intent);
-        });
+        cardOwnerDoctorIncome.setOnClickListener(v -> startActivity(new Intent(OwnerMainActivity.this, OwnerDoctorIncomeActivity.class)));
+        cardOwnerPatientFinance.setOnClickListener(v -> startActivity(new Intent(OwnerMainActivity.this, OwnerPatientFinanceActivity.class)));
+        cardOwnerFinancialReport.setOnClickListener(v -> startActivity(new Intent(OwnerMainActivity.this, OwnerFinancialReportActivity.class)));
+        cardOwnerStaffSchedule.setOnClickListener(v -> startActivity(new Intent(OwnerMainActivity.this, OwnerStaffScheduleActivity.class)));
+        cardOwnerSettings.setOnClickListener(v -> startActivity(new Intent(OwnerMainActivity.this, AdminConfigSlotsActivity.class)));
 
-        // Card 2: Quản lý tiền & công nợ bệnh nhân
-        cardOwnerPatientFinance.setOnClickListener(v -> {
-            Intent intent = new Intent(OwnerMainActivity.this, OwnerPatientFinanceActivity.class);
-            startActivity(intent);
-        });
-
-        // Card 3: Báo cáo thu nhập toàn viện
-        cardOwnerFinancialReport.setOnClickListener(v -> {
-            Intent intent = new Intent(OwnerMainActivity.this, OwnerFinancialReportActivity.class);
-            startActivity(intent);
-        });
-
-        // Card 4: Lịch trình & ca trực nhân viên
-        cardOwnerStaffSchedule.setOnClickListener(v -> {
-            Intent intent = new Intent(OwnerMainActivity.this, OwnerStaffScheduleActivity.class);
-            startActivity(intent);
-        });
-
-        // Card 5: Cài đặt tỷ lệ & giá
-        cardOwnerSettings.setOnClickListener(v -> {
-            Intent intent = new Intent(OwnerMainActivity.this, AdminConfigSlotsActivity.class);
-            startActivity(intent);
-        });
-
-        // Đăng xuất
         ivOwnerLogout.setOnClickListener(v -> {
             new AlertDialog.Builder(this)
                     .setTitle("Đăng xuất")
                     .setMessage("Bạn có chắc chắn muốn đăng xuất tài khoản Chủ phòng khám?")
                     .setPositiveButton("Đăng xuất", (dialog, which) -> {
+                        TcpClient.closeSession();
                         sessionManager.logout();
                         startActivity(new Intent(OwnerMainActivity.this, AuthActivity.class));
                         finish();

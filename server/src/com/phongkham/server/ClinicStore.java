@@ -69,7 +69,12 @@ final class ClinicStore {
                 version = versions.next() ? versions.getInt(1) : 0;
             }
             if (version > SCHEMA_VERSION) throw new IllegalStateException("Phiên bản cơ sở dữ liệu chưa được hỗ trợ.");
-            if (version == SCHEMA_VERSION) return;
+            if (version == SCHEMA_VERSION) {
+                connection.setAutoCommit(false);
+                syncPermissions(connection);
+                connection.commit();
+                return;
+            }
             // Rebuilding the patients table preserves its name and inbound foreign keys.
             statement.execute("PRAGMA foreign_keys=OFF");
             connection.setAutoCommit(false);
@@ -80,31 +85,7 @@ final class ClinicStore {
             if (version < 3) ClinicSchemaV3.migrate(statement);
             if (version < 4) ClinicSchemaV4.migrate(statement);
             ClinicSchemaV5.migrate(statement);
-            try (PreparedStatement insert = connection.prepareStatement("INSERT OR IGNORE INTO roles(code) VALUES (?)")) {
-                for (String role : ClinicPermissions.ROLES) {
-                    insert.setString(1, role);
-                    insert.addBatch();
-                }
-                insert.executeBatch();
-            }
-            try (PreparedStatement permissions = connection.prepareStatement(
-                         "INSERT OR IGNORE INTO permissions(permission_code,permission_name,object_name) VALUES (?,?,?)");
-                 PreparedStatement grants = connection.prepareStatement("INSERT OR IGNORE INTO role_permissions VALUES (?,?,?)")) {
-                for (String action : ClinicPermissions.RULES.keySet()) {
-                    permissions.setString(1, action);
-                    permissions.setString(2, action.replace('_', ' '));
-                    permissions.setString(3, action.split("_", 2)[0]);
-                    permissions.addBatch();
-                    for (String role : ClinicPermissions.ROLES) {
-                        grants.setString(1, role);
-                        grants.setString(2, action);
-                        grants.setString(3, ClinicPermissions.get(role, action).code);
-                        grants.addBatch();
-                    }
-                }
-                permissions.executeBatch();
-                grants.executeBatch();
-            }
+            syncPermissions(connection);
             try (ResultSet violations = statement.executeQuery("PRAGMA foreign_key_check")) {
                 if (violations.next()) throw new SQLException("Khóa ngoại không hợp lệ sau nâng cấp.");
             }
@@ -112,6 +93,44 @@ final class ClinicStore {
             connection.commit();
         } catch (SQLException e) {
             throw new IllegalStateException("Không thể khởi tạo cơ sở dữ liệu phòng khám.", e);
+        }
+    }
+
+    private static void syncPermissions(Connection connection) throws SQLException {
+        try (PreparedStatement insert = connection.prepareStatement("INSERT OR IGNORE INTO roles(code) VALUES (?)")) {
+            for (String role : ClinicPermissions.ROLES) {
+                insert.setString(1, role);
+                insert.addBatch();
+            }
+            insert.executeBatch();
+        }
+        try (PreparedStatement permissions = connection.prepareStatement(
+                     "INSERT OR IGNORE INTO permissions(permission_code,permission_name,object_name) VALUES (?,?,?)");
+             PreparedStatement grants = connection.prepareStatement(
+                     "INSERT OR IGNORE INTO role_permissions VALUES (?,?,?)")) {
+            for (String action : ClinicPermissions.RULES.keySet()) {
+                permissions.setString(1, action);
+                permissions.setString(2, action.replace('_', ' '));
+                permissions.setString(3, action.split("_", 2)[0]);
+                permissions.addBatch();
+                for (String role : ClinicPermissions.ROLES) {
+                    grants.setString(1, role);
+                    grants.setString(2, action);
+                    grants.setString(3, ClinicPermissions.get(role, action).code);
+                    grants.addBatch();
+                }
+            }
+            permissions.executeBatch();
+            grants.executeBatch();
+        }
+        try (PreparedStatement adminUpdate = connection.prepareStatement(
+                "INSERT INTO role_permissions(role,action,access) VALUES ('ADMIN',?,?) ON CONFLICT(role,action) DO UPDATE SET access=excluded.access")) {
+            for (String action : List.of("GET_AUDIT_LOGS", "ROOM_LIST", "ROOM_SAVE")) {
+                adminUpdate.setString(1, action);
+                adminUpdate.setString(2, ClinicPermissions.get("ADMIN", action).code);
+                adminUpdate.addBatch();
+            }
+            adminUpdate.executeBatch();
         }
     }
 
@@ -236,6 +255,56 @@ final class ClinicStore {
         }
     }
 
+    static boolean deleteRoomByCode(String code) {
+        try (Connection connection = open();
+             PreparedStatement check = connection.prepareStatement("SELECT 1 FROM shift_assignments WHERE room=? LIMIT 1");
+             PreparedStatement del = connection.prepareStatement("DELETE FROM rooms WHERE room_code=?")) {
+            check.setString(1, code);
+            try (ResultSet rs = check.executeQuery()) {
+                if (rs.next()) return false;
+            }
+            del.setString(1, code);
+            return del.executeUpdate() > 0;
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    static boolean deleteShiftById(int id) {
+        try (Connection connection = open();
+             PreparedStatement check = connection.prepareStatement("SELECT 1 FROM appointments WHERE assignment_id=? LIMIT 1");
+             PreparedStatement del = connection.prepareStatement("DELETE FROM shift_assignments WHERE id=?")) {
+            check.setInt(1, id);
+            try (ResultSet rs = check.executeQuery()) {
+                if (rs.next()) return false;
+            }
+            del.setInt(1, id);
+            return del.executeUpdate() > 0;
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    static boolean deleteDoctorById(int id) {
+        try (Connection connection = open();
+             PreparedStatement checkAppt = connection.prepareStatement("SELECT 1 FROM appointments WHERE doctor_id=? LIMIT 1");
+             PreparedStatement checkShift = connection.prepareStatement("SELECT 1 FROM shift_assignments WHERE doctor_id=? LIMIT 1");
+             PreparedStatement del = connection.prepareStatement("DELETE FROM doctor_profiles WHERE id=?")) {
+            checkAppt.setInt(1, id);
+            try (ResultSet rs = checkAppt.executeQuery()) {
+                if (rs.next()) return false;
+            }
+            checkShift.setInt(1, id);
+            try (ResultSet rs = checkShift.executeQuery()) {
+                if (rs.next()) return false;
+            }
+            del.setInt(1, id);
+            return del.executeUpdate() > 0;
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
     static boolean hasPermission(String role, String action) {
         try (Connection connection = open();
              PreparedStatement query = connection.prepareStatement("SELECT access FROM role_permissions WHERE role=? AND action=?")) {
@@ -275,7 +344,7 @@ final class ClinicStore {
                         patients, "id", "accountId", "phone");
                 saveRows(connection, "INSERT INTO specialties VALUES (?,?) ON CONFLICT(id) DO NOTHING",
                         specialties, "id");
-                saveRows(connection, "INSERT INTO doctor_profiles VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                saveRows(connection, "INSERT INTO doctor_profiles VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET account_id=excluded.account_id,specialty_id=excluded.specialty_id,payload=excluded.payload",
                         doctors, "id", "userId", "specialtyId");
                 saveRows(connection, "INSERT INTO doctor_availability VALUES (?,?,?,?) ON CONFLICT(doctor_id,date,shift) DO UPDATE SET payload=excluded.payload",
                         ClinicSchedule.availability, "doctorId", "date", "shift");
@@ -337,10 +406,11 @@ final class ClinicStore {
                         processed.executeUpdate();
                     }
                 }
-                try (PreparedStatement settings = connection.prepareStatement("UPDATE clinic_settings SET value=? WHERE code=?")) {
+                try (PreparedStatement settings = connection.prepareStatement(
+                        "INSERT INTO clinic_settings(code,value) VALUES (?,?) ON CONFLICT(code) DO UPDATE SET value=excluded.value")) {
                     for (JSONObject row : ServerDatabase.settings) {
-                        settings.setString(1, row.optString("value"));
-                        settings.setString(2, row.optString("code"));
+                        settings.setString(1, row.optString("code"));
+                        settings.setString(2, row.optString("value"));
                         settings.addBatch();
                     }
                     settings.executeBatch();

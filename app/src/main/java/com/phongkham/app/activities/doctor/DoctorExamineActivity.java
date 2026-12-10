@@ -17,7 +17,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.phongkham.app.R;
 import com.phongkham.app.adapters.PrescriptionAdapter;
 import com.phongkham.app.models.Appointment;
-import com.phongkham.app.network.ClinicApi;
+import com.phongkham.app.network.ClinicSocketService;
 import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.models.PrescriptionItem;
 
@@ -74,9 +74,9 @@ public class DoctorExamineActivity extends AppCompatActivity {
 
     private void displayPatientData() {
         if (appointment == null) return;
-        tvExaminePatientName.setText("Bệnh nhân: " + appointment.getPatientName()
-                + " (Mã khám: " + appointment.getAppointmentCode() + ")");
-        tvExamineReason.setText("Lý do khám: " + appointment.getSymptoms());
+        tvExaminePatientName.setText("Bá»‡nh nhÃ¢n: " + appointment.getPatientName()
+                + " (MÃ£ khÃ¡m: " + appointment.getAppointmentCode() + ")");
+        tvExamineReason.setText("LÃ½ do khÃ¡m: " + appointment.getSymptoms());
         etExamineSymptoms.setText(appointment.getSymptoms());
         btnCompleteExamine.setEnabled(false);
         findViewById(R.id.btnReferPatient).setVisibility(View.GONE);
@@ -84,33 +84,33 @@ public class DoctorExamineActivity extends AppCompatActivity {
         tvAddMedicine.setEnabled(false);
         tvVitalsAlert.setVisibility(View.GONE);
 
-        ClinicApi.appointmentAction("CLINICAL_GET_CONTEXT", appointment.getId(), null, null,
+        ClinicSocketService.appointmentAction("CLINICAL_GET_CONTEXT", appointment.getId(), null, null,
                 new TcpClient.ResponseCallback() {
                     @Override
                     public void onSuccess(org.json.JSONObject response) {
                         org.json.JSONObject context = response.optJSONObject("data");
                         if (context == null || isFinishing()) return;
-                        StringBuilder history = new StringBuilder("Tiền sử: ").append(context.optString("history", "Chưa ghi"))
-                                .append("\nDị ứng: ").append(context.optString("allergies", "Chưa ghi"));
+                        StringBuilder history = new StringBuilder("Tiá»n sá»­: ").append(context.optString("history", "ChÆ°a ghi"))
+                                .append("\nDá»‹ á»©ng: ").append(context.optString("allergies", "ChÆ°a ghi"));
                         org.json.JSONArray previous = context.optJSONArray("previous");
                         for (int i = 0; previous != null && i < previous.length(); i++) {
                             org.json.JSONObject row = previous.optJSONObject(i);
-                            if (row != null) history.append("\n").append(row.optString("date")).append(" · ")
+                            if (row != null) history.append("\n").append(row.optString("date")).append(" Â· ")
                                     .append(row.optString("diagnosis"));
                         }
                         tvExamineMedicalHistory.setText(history);
                         org.json.JSONObject vitals = context.optJSONObject("vitals");
-                        tvExamineVitals.setText(vitals == null ? "Chưa ghi dấu hiệu sinh tồn." :
-                                "Huyết áp: " + vitals.optString("bloodPressure") + " mmHg\nChiều cao: "
-                                        + vitals.optString("height") + " cm · Cân nặng: " + vitals.optString("weight")
-                                        + " kg\nNhịp tim: " + vitals.optString("heartRate") + " · Nhiệt độ: "
-                                        + vitals.optString("temperature") + " °C · SpO₂: " + vitals.optString("spo2") + "%");
+                        tvExamineVitals.setText(vitals == null ? "ChÆ°a ghi dáº¥u hiá»‡u sinh tá»“n." :
+                                "Huyáº¿t Ã¡p: " + vitals.optString("bloodPressure") + " mmHg\nChiá»u cao: "
+                                        + vitals.optString("height") + " cm Â· CÃ¢n náº·ng: " + vitals.optString("weight")
+                                        + " kg\nNhá»‹p tim: " + vitals.optString("heartRate") + " Â· Nhiá»‡t Ä‘á»™: "
+                                        + vitals.optString("temperature") + " Â°C Â· SpOâ‚‚: " + vitals.optString("spo2") + "%");
 
                         org.json.JSONObject record = context.optJSONObject("record");
                         org.json.JSONArray amendments = context.optJSONArray("amendments");
                         if (amendments != null) for (int i = 0; i < amendments.length(); i++) {
                             org.json.JSONObject update = amendments.optJSONObject(i);
-                            tvExamineMedicalHistory.append("\nBổ sung " + update.optString("createdAt") + ": " + update.optString("content"));
+                            tvExamineMedicalHistory.append("\nBá»• sung " + update.optString("createdAt") + ": " + update.optString("content"));
                         }
                         findViewById(R.id.btnAmendRecord).setVisibility(record == null ? View.GONE : View.VISIBLE);
                         if (record == null && !Appointment.STATUS_COMPLETED.equals(appointment.getStatus())) {
@@ -127,7 +127,7 @@ public class DoctorExamineActivity extends AppCompatActivity {
                             etExamineTests.setText(record.optString("tests"));
                             etExamineNotes.setText(record.optString("notes"));
                             etExamineFollowUpDate.setText(record.optString("followUpDate"));
-                            prescriptionItems.addAll(ClinicApi.readPrescription(record.optJSONArray("prescription")));
+                            prescriptionItems.addAll(ClinicSocketService.readPrescription(record.optJSONArray("prescription")));
                             prescriptionAdapter.notifyDataSetChanged();
                         }
                         for (EditText field : new EditText[]{etExamineSymptoms, etDifferentialDiagnosis,
@@ -153,7 +153,7 @@ public class DoctorExamineActivity extends AppCompatActivity {
 
     private void showAddMedicineDialog() {
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("Kê thêm thuốc điều trị");
+        builder.setTitle("KÃª thÃªm thuá»‘c Ä‘iá»u trá»‹");
 
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_add_medicine, null);
         EditText etMedName = view.findViewById(R.id.etMedName);
@@ -163,7 +163,7 @@ public class DoctorExamineActivity extends AppCompatActivity {
         EditText etInstruction = view.findViewById(R.id.etInstruction);
         builder.setView(view);
 
-        builder.setPositiveButton("Thêm vào đơn", (dialog, which) -> {
+        builder.setPositiveButton("ThÃªm vÃ o Ä‘Æ¡n", (dialog, which) -> {
             String name = etMedName.getText().toString().trim();
             String qtyStr = etQuantity.getText().toString().trim();
             String unit = etUnit.getText().toString().trim();
@@ -171,7 +171,7 @@ public class DoctorExamineActivity extends AppCompatActivity {
             String instruction = etInstruction.getText().toString().trim();
 
             if (name.isEmpty()) {
-                Toast.makeText(DoctorExamineActivity.this, "Vui lòng nhập tên thuốc!", Toast.LENGTH_SHORT).show();
+                Toast.makeText(DoctorExamineActivity.this, "Vui lÃ²ng nháº­p tÃªn thuá»‘c!", Toast.LENGTH_SHORT).show();
                 return;
             }
 
@@ -180,16 +180,16 @@ public class DoctorExamineActivity extends AppCompatActivity {
                 qty = Integer.parseInt(qtyStr);
             } catch (Exception ignored) {}
 
-            prescriptionItems.add(new PrescriptionItem(name, qty, unit.isEmpty() ? "viên" : unit, dosage, instruction));
+            prescriptionItems.add(new PrescriptionItem(name, qty, unit.isEmpty() ? "viÃªn" : unit, dosage, instruction));
             prescriptionAdapter.notifyDataSetChanged();
         });
 
-        builder.setNegativeButton("Hủy", null);
+        builder.setNegativeButton("Há»§y", null);
         builder.show();
     }
 
     private void showServices() {
-        ClinicApi.appointmentAction("CLINICAL_GET_CONTEXT", appointment.getId(), null, null,
+        ClinicSocketService.appointmentAction("CLINICAL_GET_CONTEXT", appointment.getId(), null, null,
                 new TcpClient.ResponseCallback() {
                     @Override public void onSuccess(org.json.JSONObject response) {
                         org.json.JSONObject context = response.optJSONObject("data");
@@ -199,21 +199,21 @@ public class DoctorExamineActivity extends AppCompatActivity {
                         for (int i = 0; i < count; i++) {
                             org.json.JSONObject order = orders.optJSONObject(i);
                             labels.add(order.optString("name") + ("ORDERED".equals(order.optString("status"))
-                                    ? " · Chờ thực hiện" : " · Đã thực hiện"));
+                                    ? " Â· Chá» thá»±c hiá»‡n" : " Â· ÄÃ£ thá»±c hiá»‡n"));
                         }
-                        labels.add("Thêm chỉ định");
-                        new AlertDialog.Builder(DoctorExamineActivity.this).setTitle("Dịch vụ của lần khám")
+                        labels.add("ThÃªm chá»‰ Ä‘á»‹nh");
+                        new AlertDialog.Builder(DoctorExamineActivity.this).setTitle("Dá»‹ch vá»¥ cá»§a láº§n khÃ¡m")
                                 .setItems(labels.toArray(new String[0]), (dialog, index) -> {
                                     if (index == count) selectService();
                                     else if ("ORDERED".equals(orders.optJSONObject(index).optString("status"))) {
                                         org.json.JSONObject order = orders.optJSONObject(index);
                                         new AlertDialog.Builder(DoctorExamineActivity.this).setTitle(order.optString("name"))
-                                                .setItems(new String[]{"Ghi kết quả", "Hủy chỉ định"}, (choice, indexAction) -> {
+                                                .setItems(new String[]{"Ghi káº¿t quáº£", "Há»§y chá»‰ Ä‘á»‹nh"}, (choice, indexAction) -> {
                                                     if (indexAction == 0) captureServiceResult(order);
                                                     else requestCancelService(order);
-                                                }).setNegativeButton("Đóng", null).show();
+                                                }).setNegativeButton("ÄÃ³ng", null).show();
                                     }
-                                }).setNegativeButton("Đóng", null).show();
+                                }).setNegativeButton("ÄÃ³ng", null).show();
                     }
 
                     @Override public void onError(String message) {
@@ -223,16 +223,16 @@ public class DoctorExamineActivity extends AppCompatActivity {
     }
 
     private void selectService() {
-        ClinicApi.appointmentAction("SERVICE_LIST", appointment.getId(), null, null, new TcpClient.ResponseCallback() {
+        ClinicSocketService.appointmentAction("SERVICE_LIST", appointment.getId(), null, null, new TcpClient.ResponseCallback() {
             @Override public void onSuccess(org.json.JSONObject response) {
                 org.json.JSONArray catalog = response.optJSONArray("data");
                 if (catalog == null || catalog.length() == 0) return;
                 String[] labels = new String[catalog.length()];
                 for (int i = 0; i < labels.length; i++) labels[i] = catalog.optJSONObject(i).optString("name");
-                new AlertDialog.Builder(DoctorExamineActivity.this).setTitle("Chỉ định dịch vụ")
+                new AlertDialog.Builder(DoctorExamineActivity.this).setTitle("Chá»‰ Ä‘á»‹nh dá»‹ch vá»¥")
                         .setItems(labels, (dialog, index) ->
                                 orderService(catalog.optJSONObject(index)))
-                        .setNegativeButton("Quay lại", null).show();
+                        .setNegativeButton("Quay láº¡i", null).show();
             }
 
             @Override public void onError(String message) {
@@ -245,13 +245,13 @@ public class DoctorExamineActivity extends AppCompatActivity {
         android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
         fields.setOrientation(android.widget.LinearLayout.VERTICAL);
         EditText reason = new EditText(this);
-        reason.setHint("Lý do bổ sung");
+        reason.setHint("LÃ½ do bá»• sung");
         EditText content = new EditText(this);
-        content.setHint("Nội dung bổ sung");
+        content.setHint("Ná»™i dung bá»• sung");
         fields.addView(reason);
         fields.addView(content);
-        new AlertDialog.Builder(this).setTitle("Bổ sung hồ sơ đã khóa").setView(fields)
-                .setPositiveButton("Ghi bổ sung", (dialog, which) -> {
+        new AlertDialog.Builder(this).setTitle("Bá»• sung há»“ sÆ¡ Ä‘Ã£ khÃ³a").setView(fields)
+                .setPositiveButton("Ghi bá»• sung", (dialog, which) -> {
                     org.json.JSONObject data = new org.json.JSONObject();
                     try {
                         data.put("appointmentId", appointment.getId());
@@ -266,30 +266,30 @@ public class DoctorExamineActivity extends AppCompatActivity {
                             Toast.makeText(DoctorExamineActivity.this, message, Toast.LENGTH_LONG).show();
                         }
                     });
-                }).setNegativeButton("Quay lại", null).show();
+                }).setNegativeButton("Quay láº¡i", null).show();
     }
 
     private void captureServiceResult(org.json.JSONObject order) {
-        showServiceFields(order.optString("name"), "Kết quả thực hiện", "Cơ sở ngoài, nếu có",
+        showServiceFields(order.optString("name"), "Káº¿t quáº£ thá»±c hiá»‡n", "CÆ¡ sá»Ÿ ngoÃ i, náº¿u cÃ³",
                 order.optString("externalProvider"), (result, provider) ->
                         submitService("SERVICE_ORDER_COMPLETE", "orderId", order.optInt("id"), "resultText", result, provider));
     }
 
     private void orderService(org.json.JSONObject service) {
-        showServiceFields("Chỉ định " + service.optString("name"), "Lý do lâm sàng",
-                service.optBoolean("inHouse") ? "Cơ sở ngoài, nếu có" : "Nơi thực hiện bên ngoài", "",
+        showServiceFields("Chá»‰ Ä‘á»‹nh " + service.optString("name"), "LÃ½ do lÃ¢m sÃ ng",
+                service.optBoolean("inHouse") ? "CÆ¡ sá»Ÿ ngoÃ i, náº¿u cÃ³" : "NÆ¡i thá»±c hiá»‡n bÃªn ngoÃ i", "",
                 (reason, provider) -> submitService("SERVICE_ORDER_CREATE", "serviceId", service.optInt("id"),
                         "reason", reason, provider));
     }
 
     private void requestCancelService(org.json.JSONObject order) {
         EditText reason = new EditText(this);
-        reason.setHint("Lý do hủy");
-        new AlertDialog.Builder(this).setTitle("Hủy chỉ định").setView(reason)
-                .setPositiveButton("Hủy chỉ định", (dialog, which) ->
+        reason.setHint("LÃ½ do há»§y");
+        new AlertDialog.Builder(this).setTitle("Há»§y chá»‰ Ä‘á»‹nh").setView(reason)
+                .setPositiveButton("Há»§y chá»‰ Ä‘á»‹nh", (dialog, which) ->
                         submitService("SERVICE_ORDER_CANCEL", "orderId", order.optInt("id"),
                                 "reason", reason.getText().toString(), ""))
-                .setNegativeButton("Quay lại", null).show();
+                .setNegativeButton("Quay láº¡i", null).show();
     }
 
     private void showServiceFields(String title, String detailHint, String providerHint, String providerName,
@@ -304,8 +304,8 @@ public class DoctorExamineActivity extends AppCompatActivity {
         fields.addView(detail);
         fields.addView(provider);
         new AlertDialog.Builder(this).setTitle(title).setView(fields)
-                .setPositiveButton("Lưu", (dialog, which) -> submit.accept(detail.getText().toString(), provider.getText().toString()))
-                .setNegativeButton("Đóng", null).show();
+                .setPositiveButton("LÆ°u", (dialog, which) -> submit.accept(detail.getText().toString(), provider.getText().toString()))
+                .setNegativeButton("ÄÃ³ng", null).show();
     }
 
     private void submitService(String action, String idField, int id, String detailField, String detail, String provider) {
@@ -331,17 +331,17 @@ public class DoctorExamineActivity extends AppCompatActivity {
         android.widget.LinearLayout form = new android.widget.LinearLayout(this);
         form.setOrientation(android.widget.LinearLayout.VERTICAL);
         EditText destination = new EditText(this);
-        destination.setHint("Bệnh viện hoặc cơ sở tiếp nhận");
+        destination.setHint("Bá»‡nh viá»‡n hoáº·c cÆ¡ sá»Ÿ tiáº¿p nháº­n");
         EditText reason = new EditText(this);
-        reason.setHint("Lý do chuyển viện");
+        reason.setHint("LÃ½ do chuyá»ƒn viá»‡n");
         android.widget.Spinner urgency = new android.widget.Spinner(this);
         urgency.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"Vượt khả năng thực hiện", "Khẩn cấp"}));
+                new String[]{"VÆ°á»£t kháº£ nÄƒng thá»±c hiá»‡n", "Kháº©n cáº¥p"}));
         form.addView(destination);
         form.addView(reason);
         form.addView(urgency);
-        new AlertDialog.Builder(this).setTitle("Lập phiếu chuyển viện").setView(form)
-                .setPositiveButton("Xác nhận", (dialog, which) -> {
+        new AlertDialog.Builder(this).setTitle("Láº­p phiáº¿u chuyá»ƒn viá»‡n").setView(form)
+                .setPositiveButton("XÃ¡c nháº­n", (dialog, which) -> {
                     org.json.JSONObject data = new org.json.JSONObject();
                     try {
                         data.put("appointmentId", appointment.getId());
@@ -349,19 +349,19 @@ public class DoctorExamineActivity extends AppCompatActivity {
                         data.put("reason", reason.getText().toString());
                         data.put("urgency", urgency.getSelectedItemPosition() == 1 ? "URGENT" : "OUTSIDE_CAPACITY");
                     } catch (org.json.JSONException e) {
-                        Toast.makeText(this, "Không thể gửi phiếu chuyển viện.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "KhÃ´ng thá»ƒ gá»­i phiáº¿u chuyá»ƒn viá»‡n.", Toast.LENGTH_SHORT).show();
                         return;
                     }
                     TcpClient.sendRequest("REFERRAL_CREATE", data, new TcpClient.ResponseCallback() {
                         @Override public void onSuccess(org.json.JSONObject response) {
-                            Toast.makeText(DoctorExamineActivity.this, "Đã lập phiếu chuyển viện.", Toast.LENGTH_LONG).show();
+                            Toast.makeText(DoctorExamineActivity.this, "ÄÃ£ láº­p phiáº¿u chuyá»ƒn viá»‡n.", Toast.LENGTH_LONG).show();
                             finish();
                         }
                         @Override public void onError(String message) {
                             Toast.makeText(DoctorExamineActivity.this, message, Toast.LENGTH_LONG).show();
                         }
                     });
-                }).setNegativeButton("Hủy", null).show();
+                }).setNegativeButton("Há»§y", null).show();
     }
 
     private void handleCompleteExamine() {
@@ -369,7 +369,7 @@ public class DoctorExamineActivity extends AppCompatActivity {
 
         String diagnosis = etExamineDiagnosis.getText().toString().trim();
         if (diagnosis.isEmpty()) {
-            Toast.makeText(this, "Vui lòng nhập chẩn đoán xác định cho bệnh nhân!", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Vui lÃ²ng nháº­p cháº©n Ä‘oÃ¡n xÃ¡c Ä‘á»‹nh cho bá»‡nh nhÃ¢n!", Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -395,14 +395,14 @@ public class DoctorExamineActivity extends AppCompatActivity {
             }
             record.put("prescription", prescription);
         } catch (org.json.JSONException e) {
-            Toast.makeText(this, "Không thể gửi hồ sơ khám.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "KhÃ´ng thá»ƒ gá»­i há»“ sÆ¡ khÃ¡m.", Toast.LENGTH_SHORT).show();
             return;
         }
 
         btnCompleteExamine.setEnabled(false);
         TcpClient.sendRequest("MEDICAL_RECORD_FINALIZE", record, new TcpClient.ResponseCallback() {
             @Override public void onSuccess(org.json.JSONObject response) {
-                Toast.makeText(DoctorExamineActivity.this, "Đã lưu kết luận khám.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(DoctorExamineActivity.this, "ÄÃ£ lÆ°u káº¿t luáº­n khÃ¡m.", Toast.LENGTH_SHORT).show();
                 finish();
             }
 

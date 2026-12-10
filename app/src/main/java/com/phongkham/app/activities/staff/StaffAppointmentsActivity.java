@@ -20,7 +20,7 @@ import com.phongkham.app.R;
 import com.phongkham.app.adapters.AppointmentAdapter;
 import com.phongkham.app.models.Appointment;
 import com.phongkham.app.models.User;
-import com.phongkham.app.network.ClinicApi;
+import com.phongkham.app.network.ClinicSocketService;
 import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
 
@@ -70,11 +70,11 @@ public class StaffAppointmentsActivity extends AppCompatActivity {
 
         ivBack.setOnClickListener(v -> goBack());
         if (accountant) {
-            ((TextView) findViewById(R.id.tvStaffScreenTitle)).setText("Kế toán · Hóa đơn và thanh toán");
-            etStaffSearch.setHint("Tìm theo tên bệnh nhân hoặc mã khám");
+            ((TextView) findViewById(R.id.tvStaffScreenTitle)).setText("Káº¿ toÃ¡n Â· HÃ³a Ä‘Æ¡n vÃ  thanh toÃ¡n");
+            etStaffSearch.setHint("TÃ¬m theo tÃªn bá»‡nh nhÃ¢n hoáº·c mÃ£ khÃ¡m");
         }
         android.view.View schedule = findViewById(R.id.btnStaffSchedule);
-        if (accountant) ((android.widget.Button) schedule).setText("Bảng lương");
+        if (accountant) ((android.widget.Button) schedule).setText("Báº£ng lÆ°Æ¡ng");
         schedule.setOnClickListener(v -> startActivity(new Intent(this, accountant
                 ? com.phongkham.app.activities.ClinicOperationsActivity.class
                 : com.phongkham.app.activities.ClinicScheduleActivity.class)));
@@ -118,7 +118,7 @@ public class StaffAppointmentsActivity extends AppCompatActivity {
 
     private void loadAppointments() {
         String date = selectedDate;
-        ClinicApi.listAppointments(accountant ? "BILLING_QUEUE" : "GET_ALL_APPOINTMENTS", date, new ClinicApi.ListCallback() {
+        ClinicSocketService.listAppointments(accountant ? "BILLING_QUEUE" : "GET_ALL_APPOINTMENTS", date, new ClinicSocketService.ListCallback() {
             @Override public void onLoaded(List<Appointment> rows) {
                 if (isFinishing() || !date.equals(selectedDate)) return;
                 fullAppointmentList = rows;
@@ -142,7 +142,7 @@ public class StaffAppointmentsActivity extends AppCompatActivity {
             }
         }
 
-        tvStaffTotalCount.setText("Tổng số: " + displayList.size() + " ca");
+        tvStaffTotalCount.setText("Tá»•ng sá»‘: " + displayList.size() + " ca");
         if (displayList.isEmpty()) {
             rvStaffAppointments.setVisibility(View.GONE);
             tvStaffEmptyState.setVisibility(View.VISIBLE);
@@ -175,18 +175,18 @@ public class StaffAppointmentsActivity extends AppCompatActivity {
             @Override public void onSuccess(org.json.JSONObject response) {
                 org.json.JSONArray plans = response.optJSONArray("data");
                 if (plans == null || plans.length() == 0) {
-                    Toast.makeText(StaffAppointmentsActivity.this, "Chưa có kế hoạch tái khám.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(StaffAppointmentsActivity.this, "ChÆ°a cÃ³ káº¿ hoáº¡ch tÃ¡i khÃ¡m.", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 String[] labels = new String[plans.length()];
                 for (int i = 0; i < labels.length; i++) {
                     org.json.JSONObject plan = plans.optJSONObject(i);
-                    labels[i] = plan.optString("patientName") + " · " + plan.optString("dueDate")
-                            + ("BOOKED".equals(plan.optString("status")) ? " · Đã đặt" : "");
+                    labels[i] = plan.optString("patientName") + " Â· " + plan.optString("dueDate")
+                            + ("BOOKED".equals(plan.optString("status")) ? " Â· ÄÃ£ Ä‘áº·t" : "");
                 }
-                new AlertDialog.Builder(StaffAppointmentsActivity.this).setTitle("Kế hoạch tái khám")
+                new AlertDialog.Builder(StaffAppointmentsActivity.this).setTitle("Káº¿ hoáº¡ch tÃ¡i khÃ¡m")
                         .setItems(labels, (dialog, which) -> showFollowUp(plans.optJSONObject(which)))
-                        .setNegativeButton("Đóng", null).show();
+                        .setNegativeButton("ÄÃ³ng", null).show();
             }
 
             @Override public void onError(String message) {
@@ -197,12 +197,12 @@ public class StaffAppointmentsActivity extends AppCompatActivity {
 
     private void showFollowUp(org.json.JSONObject plan) {
         EditText note = new EditText(this);
-        note.setHint("Nội dung liên hệ và tình trạng bệnh nhân tự báo");
+        note.setHint("Ná»™i dung liÃªn há»‡ vÃ  tÃ¬nh tráº¡ng bá»‡nh nhÃ¢n tá»± bÃ¡o");
         note.setText(plan.optString("contactNote"));
         AlertDialog.Builder details = new AlertDialog.Builder(this).setTitle(plan.optString("patientName"))
-                .setMessage("SĐT: " + plan.optString("patientPhone") + "\nNgày tái khám: " + plan.optString("dueDate"))
-                .setView(note).setNegativeButton("Đóng", null)
-                .setPositiveButton("Lưu liên hệ", (dialog, which) -> {
+                .setMessage("SÄT: " + plan.optString("patientPhone") + "\nNgÃ y tÃ¡i khÃ¡m: " + plan.optString("dueDate"))
+                .setView(note).setNegativeButton("ÄÃ³ng", null)
+                .setPositiveButton("LÆ°u liÃªn há»‡", (dialog, which) -> {
                     org.json.JSONObject data = new org.json.JSONObject();
                     try {
                         data.put("planId", plan.optInt("id"));
@@ -218,7 +218,7 @@ public class StaffAppointmentsActivity extends AppCompatActivity {
                     });
                 });
         if (!"BOOKED".equals(plan.optString("status"))) {
-            details.setNeutralButton("Đặt lịch", (dialog, which) -> {
+            details.setNeutralButton("Äáº·t lá»‹ch", (dialog, which) -> {
                 Intent booking = new Intent(this, com.phongkham.app.activities.patient.BookAppointmentActivity.class);
                 booking.putExtra("followUpPlanId", plan.optInt("id"));
                 booking.putExtra("followUpPatientId", plan.optInt("patientId"));
@@ -236,25 +236,25 @@ public class StaffAppointmentsActivity extends AppCompatActivity {
                 org.json.JSONObject handover = response.optJSONObject("data");
                 if (handover == null) return;
                 StringBuilder summary = new StringBuilder();
-                appendHandoverGroup(summary, "Đã kết thúc", handover.optJSONArray("completed"));
-                appendHandoverGroup(summary, "Đang khám", handover.optJSONArray("inProgress"));
-                appendHandoverGroup(summary, "Sắp khám / Đang chờ", handover.optJSONArray("waiting"));
+                appendHandoverGroup(summary, "ÄÃ£ káº¿t thÃºc", handover.optJSONArray("completed"));
+                appendHandoverGroup(summary, "Äang khÃ¡m", handover.optJSONArray("inProgress"));
+                appendHandoverGroup(summary, "Sáº¯p khÃ¡m / Äang chá»", handover.optJSONArray("waiting"));
                 String status = handover.optString("status");
                 AlertDialog.Builder dialog = new AlertDialog.Builder(StaffAppointmentsActivity.this)
-                        .setTitle("Bàn giao ca ngày " + handover.optString("date"))
-                        .setNegativeButton("Đóng", null);
+                        .setTitle("BÃ n giao ca ngÃ y " + handover.optString("date"))
+                        .setNegativeButton("ÄÃ³ng", null);
                 if ("DRAFT".equals(status)) {
                     EditText notes = new EditText(StaffAppointmentsActivity.this);
-                    notes.setHint("Ghi tình trạng và việc cần tiếp tục");
-                    dialog.setMessage(summary.toString()).setView(notes).setPositiveButton("Xác nhận giao", (d, button) ->
+                    notes.setHint("Ghi tÃ¬nh tráº¡ng vÃ  viá»‡c cáº§n tiáº¿p tá»¥c");
+                    dialog.setMessage(summary.toString()).setView(notes).setPositiveButton("XÃ¡c nháº­n giao", (d, button) ->
                             submitHandover("HANDOVER_CREATE", "notes", notes.getText().toString()));
                 } else {
                     summary.append("\nGiao: ").append(handover.optString("outgoingName")).append("\n")
                             .append(handover.optString("notes"));
-                    if ("ACCEPTED".equals(status)) summary.append("\nNhận: ").append(handover.optString("incomingName"));
+                    if ("ACCEPTED".equals(status)) summary.append("\nNháº­n: ").append(handover.optString("incomingName"));
                     dialog.setMessage(summary.toString());
                     if ("PENDING".equals(status) && handover.optInt("outgoingId") != session.getUserId()) {
-                        dialog.setPositiveButton("Xác nhận nhận ca", (d, button) ->
+                        dialog.setPositiveButton("XÃ¡c nháº­n nháº­n ca", (d, button) ->
                                 submitHandover("HANDOVER_ACCEPT", "handoverId", handover.optInt("id")));
                     }
                 }
@@ -269,11 +269,11 @@ public class StaffAppointmentsActivity extends AppCompatActivity {
 
     private void appendHandoverGroup(StringBuilder summary, String label, org.json.JSONArray entries) {
         summary.append(label).append("\n");
-        if (entries == null || entries.length() == 0) summary.append("Không có lịch\n");
+        if (entries == null || entries.length() == 0) summary.append("KhÃ´ng cÃ³ lá»‹ch\n");
         for (int i = 0; entries != null && i < entries.length(); i++) {
             org.json.JSONObject entry = entries.optJSONObject(i);
-            summary.append(entry.optString("code")).append(" · ").append(entry.optString("time"));
-            if (entry.optInt("queue") > 0) summary.append(" · STT ").append(entry.optInt("queue"));
+            summary.append(entry.optString("code")).append(" Â· ").append(entry.optString("time"));
+            if (entry.optInt("queue") > 0) summary.append(" Â· STT ").append(entry.optInt("queue"));
             summary.append("\n");
         }
         summary.append("\n");
@@ -313,20 +313,20 @@ public class StaffAppointmentsActivity extends AppCompatActivity {
         }
         AlertDialog.Builder details = new AlertDialog.Builder(this)
                 .setTitle(appointment.getAppointmentCode())
-                .setMessage(appointment.getPatientName() + " · " + appointment.getPatientPhone()
-                        + "\n" + appointment.getAppointmentDate() + " · " + appointment.getTimeSlot()
-                        + "\nSố thứ tự: " + appointment.getQueueNumber());
+                .setMessage(appointment.getPatientName() + " Â· " + appointment.getPatientPhone()
+                        + "\n" + appointment.getAppointmentDate() + " Â· " + appointment.getTimeSlot()
+                        + "\nSá»‘ thá»© tá»±: " + appointment.getQueueNumber());
         if (canCheckIn(appointment)) {
-            details.setPositiveButton("Tiếp nhận", (dialog, which) ->
+            details.setPositiveButton("Tiáº¿p nháº­n", (dialog, which) ->
                     submitAction("APPOINTMENT_CHECK_IN", appointment, null, null));
-            details.setNeutralButton("Đổi lịch", (dialog, which) -> {
+            details.setNeutralButton("Äá»•i lá»‹ch", (dialog, which) -> {
                 Intent intent = new Intent(this, com.phongkham.app.activities.patient.BookAppointmentActivity.class);
                 intent.putExtra("rescheduleAppointment", appointment);
                 intent.putExtra("selectedDoctorId", appointment.getDoctorId());
                 startActivity(intent);
             });
         }
-        details.setNegativeButton("Đóng", null).show();
+        details.setNegativeButton("ÄÃ³ng", null).show();
     }
 
     private boolean canCheckIn(Appointment appointment) {
@@ -335,22 +335,22 @@ public class StaffAppointmentsActivity extends AppCompatActivity {
 
     private void showCancelDialog(Appointment appointment) {
         android.widget.EditText reason = new android.widget.EditText(this);
-        reason.setHint("Lý do hủy lịch");
+        reason.setHint("LÃ½ do há»§y lá»‹ch");
         new AlertDialog.Builder(this)
-                .setTitle("Hủy lịch " + appointment.getAppointmentCode())
+                .setTitle("Há»§y lá»‹ch " + appointment.getAppointmentCode())
                 .setView(reason)
-                .setPositiveButton("Xác nhận", (dialog, which) ->
+                .setPositiveButton("XÃ¡c nháº­n", (dialog, which) ->
                         submitAction("APPOINTMENT_CANCEL", appointment, "reason", reason.getText().toString().trim()))
-                .setNegativeButton("Quay lại", null)
+                .setNegativeButton("Quay láº¡i", null)
                 .show();
     }
 
     private void submitAction(String action, Appointment appointment, String field, String value) {
-        ClinicApi.appointmentAction(action, appointment.getId(), field, value, new TcpClient.ResponseCallback() {
+        ClinicSocketService.appointmentAction(action, appointment.getId(), field, value, new TcpClient.ResponseCallback() {
             @Override public void onSuccess(org.json.JSONObject response) {
                 int queue = response.optInt("queueNumber");
                 Toast.makeText(StaffAppointmentsActivity.this,
-                        queue > 0 ? "Đã tiếp nhận. Số thứ tự " + queue : "Đã hủy lịch.", Toast.LENGTH_SHORT).show();
+                        queue > 0 ? "ÄÃ£ tiáº¿p nháº­n. Sá»‘ thá»© tá»± " + queue : "ÄÃ£ há»§y lá»‹ch.", Toast.LENGTH_SHORT).show();
                 loadAppointments();
             }
 

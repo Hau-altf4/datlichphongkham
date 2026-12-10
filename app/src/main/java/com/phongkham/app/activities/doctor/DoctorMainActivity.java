@@ -14,7 +14,7 @@ import androidx.cardview.widget.CardView;
 import com.phongkham.app.R;
 import com.phongkham.app.activities.AuthActivity;
 import com.phongkham.app.models.Doctor;
-import com.phongkham.app.network.ClinicApi;
+import com.phongkham.app.network.ClinicSocketService;
 import com.phongkham.app.utils.DateTimeUtils;
 import com.phongkham.app.utils.SessionManager;
 
@@ -61,18 +61,18 @@ public class DoctorMainActivity extends AppCompatActivity {
 
     private void loadDoctorProfile() {
         tvDoctorHeaderName.setText(sessionManager.getFullName());
-        ClinicApi.listDoctors(new ClinicApi.CatalogCallback<Doctor>() {
+        ClinicSocketService.listDoctors(new ClinicSocketService.CatalogCallback<Doctor>() {
             @Override public void onLoaded(List<Doctor> entries) {
                 if (isFinishing()) return;
                 for (Doctor doctor : entries) {
                     if (doctor.getUserId() != sessionManager.getUserId()) continue;
-                    tvDoctorHeaderName.setText("Xin chào, " + doctor.getFullName());
+                    tvDoctorHeaderName.setText("Xin chÃ o, " + doctor.getFullName());
                     tvDoctorFullNameTitle.setText(doctor.getDegree() + " " + doctor.getFullName());
-                    tvDoctorSpecialty.setText("• Chuyên khoa: " + doctor.getSpecialtyName());
-                    tvDoctorRoom.setText("• Phòng khám theo ca được phân công");
-                    tvDoctorFee.setText("• Giá khám: " + DateTimeUtils.formatCurrency(doctor.getConsultationFee()));
-                    tvDoctorExperience.setText("• Kinh nghiệm: " + doctor.getExperienceYears() + " năm");
-                    tvDoctorPhone.setText("• SĐT: " + sessionManager.getPhone());
+                    tvDoctorSpecialty.setText("â€¢ ChuyÃªn khoa: " + doctor.getSpecialtyName());
+                    tvDoctorRoom.setText("â€¢ PhÃ²ng khÃ¡m theo ca Ä‘Æ°á»£c phÃ¢n cÃ´ng");
+                    tvDoctorFee.setText("â€¢ GiÃ¡ khÃ¡m: " + DateTimeUtils.formatCurrency(doctor.getConsultationFee()));
+                    tvDoctorExperience.setText("â€¢ Kinh nghiá»‡m: " + doctor.getExperienceYears() + " nÄƒm");
+                    tvDoctorPhone.setText("â€¢ SÄT: " + sessionManager.getPhone());
                     return;
                 }
             }
@@ -84,7 +84,7 @@ public class DoctorMainActivity extends AppCompatActivity {
     }
 
     private void setupListeners() {
-        // Card 1: Danh sách ca khám
+        // Card 1: Danh sÃ¡ch ca khÃ¡m
         cardDoctorAppointments.setOnClickListener(v -> {
             Intent intent = new Intent(DoctorMainActivity.this, DoctorAppointmentsActivity.class);
             startActivity(intent);
@@ -94,17 +94,17 @@ public class DoctorMainActivity extends AppCompatActivity {
         cardDoctorWeeklySchedule.setOnClickListener(v -> startActivity(new Intent(this, com.phongkham.app.activities.ClinicScheduleActivity.class)));
         tvEditDoctorProfile.setVisibility(View.GONE);
 
-        // Đăng xuất
+        // ÄÄƒng xuáº¥t
         ivDoctorLogout.setOnClickListener(v -> {
             new AlertDialog.Builder(this)
-                    .setTitle("Đăng xuất")
-                    .setMessage("Bạn có chắc chắn muốn đăng xuất tài khoản Bác sĩ?")
-                    .setPositiveButton("Đăng xuất", (dialog, which) -> {
+                    .setTitle("ÄÄƒng xuáº¥t")
+                    .setMessage("Báº¡n cÃ³ cháº¯c cháº¯n muá»‘n Ä‘Äƒng xuáº¥t tÃ i khoáº£n BÃ¡c sÄ©?")
+                    .setPositiveButton("ÄÄƒng xuáº¥t", (dialog, which) -> {
                         sessionManager.logout();
                         startActivity(new Intent(DoctorMainActivity.this, AuthActivity.class));
                         finish();
                     })
-                    .setNegativeButton("Hủy", null)
+                    .setNegativeButton("Há»§y", null)
                     .show();
         });
     }

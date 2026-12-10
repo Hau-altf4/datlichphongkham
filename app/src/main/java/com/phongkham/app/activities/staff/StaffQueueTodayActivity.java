@@ -14,7 +14,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
-import com.phongkham.app.network.ClinicApi;
+import com.phongkham.app.network.ClinicSocketService;
 import com.phongkham.app.adapters.AppointmentAdapter;
 import com.phongkham.app.models.Appointment;
 import com.phongkham.app.models.Doctor;
@@ -58,7 +58,7 @@ public class StaffQueueTodayActivity extends AppCompatActivity {
     }
 
     private void setupDoctorSpinner() {
-        ClinicApi.listDoctors(new ClinicApi.CatalogCallback<Doctor>() {
+        ClinicSocketService.listDoctors(new ClinicSocketService.CatalogCallback<Doctor>() {
             @Override public void onLoaded(List<Doctor> entries) {
                 if (isFinishing()) return;
                 doctorList = entries;
@@ -72,7 +72,7 @@ public class StaffQueueTodayActivity extends AppCompatActivity {
 
     private void showDoctors() {
         List<String> names = new ArrayList<>();
-        names.add("--- Tất cả bác sĩ hôm nay ---");
+        names.add("--- Táº¥t cáº£ bÃ¡c sÄ© hÃ´m nay ---");
         for (Doctor d : doctorList) {
             names.add(d.getFullName() + " (" + d.getSpecialtyName() + ")");
         }
@@ -98,7 +98,7 @@ public class StaffQueueTodayActivity extends AppCompatActivity {
 
     private void loadQueue() {
         String today = DateTimeUtils.getToday();
-        ClinicApi.listAppointments("GET_ALL_APPOINTMENTS", today, new ClinicApi.ListCallback() {
+        ClinicSocketService.listAppointments("GET_ALL_APPOINTMENTS", today, new ClinicSocketService.ListCallback() {
             @Override public void onLoaded(List<Appointment> rows) {
                 if (!isFinishing()) showQueue(rows);
             }
@@ -112,7 +112,7 @@ public class StaffQueueTodayActivity extends AppCompatActivity {
 
         queueList.clear();
         for (Appointment a : allToday) {
-            // Chỉ lấy các bệnh nhân đã check-in hoặc đang trong quy trình khám
+            // Chá»‰ láº¥y cÃ¡c bá»‡nh nhÃ¢n Ä‘Ã£ check-in hoáº·c Ä‘ang trong quy trÃ¬nh khÃ¡m
             boolean isCheckedIn = a.getQueueNumber() > 0 ||
                     Appointment.STATUS_ARRIVED.equals(a.getStatus()) ||
                     Appointment.STATUS_IN_PROGRESS.equals(a.getStatus());
@@ -124,7 +124,7 @@ public class StaffQueueTodayActivity extends AppCompatActivity {
             }
         }
 
-        tvQueueCount.setText("Hàng chờ hôm nay: " + queueList.size() + " bệnh nhân");
+        tvQueueCount.setText("HÃ ng chá» hÃ´m nay: " + queueList.size() + " bá»‡nh nhÃ¢n");
         if (queueList.isEmpty()) {
             rvStaffQueue.setVisibility(View.GONE);
             tvQueueEmptyState.setVisibility(View.VISIBLE);
@@ -143,7 +143,7 @@ public class StaffQueueTodayActivity extends AppCompatActivity {
 
                 @Override
                 public void onItemClick(Appointment appointment) {
-                    Toast.makeText(StaffQueueTodayActivity.this, "Bệnh nhân: " + appointment.getPatientName() + " - STT " + appointment.getQueueNumber(), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(StaffQueueTodayActivity.this, "Bá»‡nh nhÃ¢n: " + appointment.getPatientName() + " - STT " + appointment.getQueueNumber(), Toast.LENGTH_SHORT).show();
                 }
             });
             rvStaffQueue.setAdapter(adapter);

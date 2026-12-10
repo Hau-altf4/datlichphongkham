@@ -80,7 +80,7 @@ final class ClinicPermissions {
         put(m, "FOLLOW_UP_LIST", Map.of("PATIENT", Access.VIEW, "STAFF", Access.VIEW, "RECEPTIONIST", Access.VIEW));
 
         put(m, "GET_ALL_APPOINTMENTS", Map.of("STAFF", Access.VIEW, "RECEPTIONIST", Access.VIEW));
-        put(m, "GET_AUDIT_LOGS", Map.of("OWNER", Access.VIEW));
+        put(m, "GET_AUDIT_LOGS", Map.of("OWNER", Access.VIEW, "ADMIN", Access.VIEW));
         putAll(m, "GET_AVAILABLE_SLOTS", Access.VIEW);
         putAll(m, "GET_CONSULTATION_SERVICES", Access.VIEW);
         putAll(m, "GET_DOCTORS", Access.VIEW);
@@ -124,8 +124,32 @@ final class ClinicPermissions {
         put(m, "REFERRAL_GET", Map.of("DOCTOR", Access.VIEW, "PATIENT", Access.VIEW));
 
         put(m, "REPORT_SUMMARY", Map.of("OWNER", Access.VIEW));
-        put(m, "ROOM_LIST", Map.of("OWNER", Access.VIEW, "OPS_MANAGER", Access.VIEW));
-        put(m, "ROOM_SAVE", Map.of("OWNER", Access.TRANSACT, "OPS_MANAGER", Access.TRANSACT));
+        put(m, "ROOM_LIST", Map.of("OWNER", Access.VIEW, "OPS_MANAGER", Access.VIEW, "ADMIN", Access.VIEW));
+        put(m, "ROOM_SAVE", Map.of("OWNER", Access.TRANSACT, "OPS_MANAGER", Access.TRANSACT, "ADMIN", Access.TRANSACT));
+        put(m, "ROOM_DELETE", Map.of("OWNER", Access.TRANSACT, "ADMIN", Access.TRANSACT));
+
+        put(m, "ADMIN_DASHBOARD_SUMMARY", Map.of("OWNER", Access.VIEW, "ADMIN", Access.VIEW));
+        put(m, "DOCTOR_SAVE", Map.of("OWNER", Access.TRANSACT, "ADMIN", Access.TRANSACT, "DOCTOR", Access.PROCESS));
+        put(m, "DOCTOR_DELETE", Map.of("OWNER", Access.TRANSACT, "ADMIN", Access.TRANSACT));
+        put(m, "CLINIC_CONFIG_GET", Map.of("OWNER", Access.VIEW, "ADMIN", Access.VIEW));
+        put(m, "CLINIC_CONFIG_SET", Map.of("OWNER", Access.TRANSACT, "ADMIN", Access.TRANSACT));
+        put(m, "ADMIN_SHIFT_LIST", Map.of("OWNER", Access.VIEW, "ADMIN", Access.VIEW, "OPS_MANAGER", Access.VIEW, "HR_MANAGER", Access.VIEW));
+        put(m, "ADMIN_SHIFT_SAVE", Map.of("OWNER", Access.TRANSACT, "ADMIN", Access.TRANSACT, "HR_MANAGER", Access.TRANSACT));
+        put(m, "ADMIN_SHIFT_DELETE", Map.of("OWNER", Access.TRANSACT, "ADMIN", Access.TRANSACT, "HR_MANAGER", Access.TRANSACT));
+        put(m, "OWNER_DOCTOR_INCOME_LIST", Map.of("OWNER", Access.VIEW));
+        put(m, "DOCTOR_COMMISSION_SET", Map.of("OWNER", Access.TRANSACT));
+        put(m, "DOCTOR_PAYOUT_LOG", Map.of("OWNER", Access.TRANSACT));
+        put(m, "OWNER_INVOICE_LIST", Map.of("OWNER", Access.VIEW, "ACCOUNTANT", Access.VIEW));
+        put(m, "OWNER_INVOICE_COLLECT", Map.of("OWNER", Access.TRANSACT, "ACCOUNTANT", Access.TRANSACT));
+        put(m, "OWNER_STAFF_SCHEDULE", Map.of("OWNER", Access.VIEW, "HR_MANAGER", Access.VIEW, "OPS_MANAGER", Access.VIEW, "ADMIN", Access.VIEW));
+        put(m, "DOCTOR_LEAVE_SET", Map.of("DOCTOR", Access.PROCESS));
+        put(m, "DOCTOR_DAY_SLOTS_LIST", Map.of("DOCTOR", Access.VIEW));
+        put(m, "DOCTOR_SLOT_TOGGLE", Map.of("DOCTOR", Access.PROCESS));
+        put(m, "REVIEW_GET", Map.of("PATIENT", Access.VIEW, "DOCTOR", Access.VIEW, "ADMIN", Access.VIEW, "OWNER", Access.VIEW));
+        put(m, "REVIEW_SAVE", Map.of("PATIENT", Access.PROCESS));
+        put(m, "DOWNLOAD_RECORD_FILE", Map.of("DOCTOR", Access.VIEW, "PATIENT", Access.VIEW));
+        put(m, "DOWNLOAD_REPORT_FILE", Map.of("OWNER", Access.VIEW, "ADMIN", Access.VIEW, "OPS_MANAGER", Access.VIEW));
+        putAll(m, "UPLOAD_CLINIC_FILE", Access.PROCESS);
 
         put(m, "SCHEDULE_LIST", Map.of(
                 "OWNER", Access.VIEW, "HR_MANAGER", Access.VIEW, "OPS_MANAGER", Access.VIEW,

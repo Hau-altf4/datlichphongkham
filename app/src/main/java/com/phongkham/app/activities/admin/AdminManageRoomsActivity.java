@@ -15,11 +15,12 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
 import com.phongkham.app.adapters.RoomAdapter;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.ShiftDao;
 import com.phongkham.app.models.ClinicRoom;
-import com.phongkham.app.models.User;
-import com.phongkham.app.utils.SessionManager;
+import com.phongkham.app.network.ClinicSocketService;
+import com.phongkham.app.network.TcpClient;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,10 +30,6 @@ public class AdminManageRoomsActivity extends AppCompatActivity {
     private TextView btnAddRoom, tvEmptyRooms;
     private RecyclerView rvRooms;
 
-    private ShiftDao shiftDao;
-    private AuditLogDao auditLogDao;
-    private SessionManager sessionManager;
-
     private List<ClinicRoom> roomList = new ArrayList<>();
     private RoomAdapter adapter;
 
@@ -40,10 +37,6 @@ public class AdminManageRoomsActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin_manage_rooms);
-
-        shiftDao = new ShiftDao(this);
-        auditLogDao = new AuditLogDao(this);
-        sessionManager = new SessionManager(this);
 
         initViews();
         loadRooms();
@@ -60,32 +53,57 @@ public class AdminManageRoomsActivity extends AppCompatActivity {
     }
 
     private void loadRooms() {
-        roomList = shiftDao.getAllRooms();
-        if (roomList.isEmpty()) {
-            tvEmptyRooms.setVisibility(View.VISIBLE);
-            rvRooms.setVisibility(View.GONE);
-        } else {
-            tvEmptyRooms.setVisibility(View.GONE);
-            rvRooms.setVisibility(View.VISIBLE);
+        TcpClient.sendRequest("ROOM_LIST", null, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                roomList = ClinicSocketService.readRooms(response.optJSONArray("data"));
+                if (roomList.isEmpty()) {
+                    tvEmptyRooms.setVisibility(View.VISIBLE);
+                    rvRooms.setVisibility(View.GONE);
+                } else {
+                    tvEmptyRooms.setVisibility(View.GONE);
+                    rvRooms.setVisibility(View.VISIBLE);
 
-            adapter = new RoomAdapter(this, roomList, room -> {
-                new AlertDialog.Builder(this)
-                        .setTitle("Xóa phòng khám")
-                        .setMessage("Bạn có chắc muốn xóa phòng " + room.getMaPhong() + " (" + room.getTenPhong() + ")?")
-                        .setPositiveButton("Xóa", (dialog, which) -> {
-                            boolean ok = shiftDao.deleteRoom(room.getMaPhong());
-                            if (ok) {
-                                auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_ADMIN,
-                                        "XÓA PHÒNG KHÁM", "Admin xóa phòng khám: " + room.getMaPhong());
-                                Toast.makeText(this, "Đã xóa phòng khám!", Toast.LENGTH_SHORT).show();
-                                loadRooms();
-                            }
-                        })
-                        .setNegativeButton("Hủy", null)
-                        .show();
-            });
-            rvRooms.setAdapter(adapter);
-        }
+                    adapter = new RoomAdapter(AdminManageRoomsActivity.this, roomList, room -> {
+                        new AlertDialog.Builder(AdminManageRoomsActivity.this)
+                                .setTitle("Xóa phòng khám")
+                                .setMessage("Bạn có chắc muốn xóa phòng " + room.getMaPhong() + " (" + room.getTenPhong() + ")?")
+                                .setPositiveButton("Xóa", (dialog, which) -> deleteRoomOverTcp(room.getMaPhong()))
+                                .setNegativeButton("Hủy", null)
+                                .show();
+                    });
+                    rvRooms.setAdapter(adapter);
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(AdminManageRoomsActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
+    private void deleteRoomOverTcp(String code) {
+        JSONObject data = new JSONObject();
+        try { data.put("code", code); } catch (JSONException ignored) {}
+        TcpClient.sendRequest("ROOM_DELETE", data, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(AdminManageRoomsActivity.this, "Đã xóa phòng khám!", Toast.LENGTH_SHORT).show();
+                loadRooms();
+            }
+
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(AdminManageRoomsActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 
     private void setupListeners() {
@@ -113,16 +131,30 @@ public class AdminManageRoomsActivity extends AppCompatActivity {
                 return;
             }
 
-            ClinicRoom newRoom = new ClinicRoom(code, name, type.isEmpty() ? "Khám bệnh" : type, "Hoạt động");
-            boolean ok = shiftDao.addRoom(newRoom);
-            if (ok) {
-                auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_ADMIN,
-                        "THÊM PHÒNG KHÁM", "Admin thêm phòng: " + code + " - " + name);
-                Toast.makeText(AdminManageRoomsActivity.this, "Thêm phòng thành công!", Toast.LENGTH_SHORT).show();
-                loadRooms();
-            } else {
-                Toast.makeText(AdminManageRoomsActivity.this, "Thêm phòng thất bại!", Toast.LENGTH_SHORT).show();
-            }
+            JSONObject data = new JSONObject();
+            try {
+                data.put("code", code);
+                data.put("name", name);
+                data.put("type", type.isEmpty() ? "CLINIC" : type);
+                data.put("status", "ACTIVE");
+                data.put("capacity", 3);
+            } catch (JSONException ignored) {}
+
+            TcpClient.sendRequest("ROOM_SAVE", data, new TcpClient.ResponseCallback() {
+                @Override
+                public void onSuccess(JSONObject response) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(AdminManageRoomsActivity.this, "Thêm phòng thành công!", Toast.LENGTH_SHORT).show();
+                    loadRooms();
+                }
+
+                @Override
+                public void onError(String message) {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(AdminManageRoomsActivity.this, message, Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
         });
 
         builder.setNegativeButton("Hủy", null);

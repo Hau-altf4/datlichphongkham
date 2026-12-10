@@ -18,12 +18,13 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
 import com.phongkham.app.adapters.DoctorAdapter;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.DoctorDao;
 import com.phongkham.app.models.Doctor;
 import com.phongkham.app.models.Specialty;
-import com.phongkham.app.models.User;
-import com.phongkham.app.utils.SessionManager;
+import com.phongkham.app.network.ClinicSocketService;
+import com.phongkham.app.network.TcpClient;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,10 +35,8 @@ public class AdminManageDoctorsActivity extends AppCompatActivity {
     private Button btnAddNewDoctor;
     private RecyclerView rvAdminDoctors;
 
-    private DoctorDao doctorDao;
-    private AuditLogDao auditLogDao;
-    private SessionManager sessionManager;
     private List<Doctor> doctorList = new ArrayList<>();
+    private List<Specialty> specialtyList = new ArrayList<>();
     private DoctorAdapter adapter;
 
     @Override
@@ -45,11 +44,8 @@ public class AdminManageDoctorsActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin_manage_doctors);
 
-        doctorDao = new DoctorDao(this);
-        auditLogDao = new AuditLogDao(this);
-        sessionManager = new SessionManager(this);
-
         initViews();
+        loadSpecialties();
         loadDoctors();
         setupListeners();
     }
@@ -64,22 +60,46 @@ public class AdminManageDoctorsActivity extends AppCompatActivity {
         rvAdminDoctors.setLayoutManager(new LinearLayoutManager(this));
     }
 
-    private void loadDoctors() {
-        doctorList = doctorDao.getAllDoctors();
-        tvAdminDoctorCount.setText("Danh sách bác sĩ trực thuộc phòng khám (" + doctorList.size() + "):");
-
-        adapter = new DoctorAdapter(this, doctorList, new DoctorAdapter.OnDoctorClickListener() {
+    private void loadSpecialties() {
+        ClinicSocketService.listSpecialties(new ClinicSocketService.CatalogCallback<Specialty>() {
             @Override
-            public void onDoctorClick(Doctor doctor) {
-                showDoctorOptions(doctor);
+            public void onLoaded(List<Specialty> rows) {
+                specialtyList = rows;
             }
 
             @Override
-            public void onBookClick(Doctor doctor) {
-                showDoctorOptions(doctor);
+            public void onError(String message) {}
+        });
+    }
+
+    private void loadDoctors() {
+        ClinicSocketService.listDoctors(new ClinicSocketService.CatalogCallback<Doctor>() {
+            @Override
+            public void onLoaded(List<Doctor> rows) {
+                if (isFinishing() || isDestroyed()) return;
+                doctorList = rows;
+                tvAdminDoctorCount.setText("Danh sách bác sĩ trực thuộc phòng khám (" + doctorList.size() + "):");
+                adapter = new DoctorAdapter(AdminManageDoctorsActivity.this, doctorList, new DoctorAdapter.OnDoctorClickListener() {
+                    @Override
+                    public void onDoctorClick(Doctor doctor) {
+                        showDoctorOptions(doctor);
+                    }
+
+                    @Override
+                    public void onBookClick(Doctor doctor) {
+                        showDoctorOptions(doctor);
+                    }
+                });
+                rvAdminDoctors.setAdapter(adapter);
+            }
+
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(AdminManageDoctorsActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
             }
         });
-        rvAdminDoctors.setAdapter(adapter);
     }
 
     private void showDoctorOptions(Doctor doctor) {
@@ -101,13 +121,23 @@ public class AdminManageDoctorsActivity extends AppCompatActivity {
                 .setTitle("Xóa bác sĩ")
                 .setMessage("Bạn có chắc chắn muốn xóa " + doctor.getFullName() + " khỏi danh sách?")
                 .setPositiveButton("Xóa", (dialog, which) -> {
-                    boolean ok = doctorDao.deleteDoctor(doctor.getId());
-                    if (ok) {
-                        auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_ADMIN,
-                                "XÓA BÁC SĨ", "Admin đã xóa bác sĩ " + doctor.getFullName());
-                        Toast.makeText(this, "Đã xóa bác sĩ thành công!", Toast.LENGTH_SHORT).show();
-                        loadDoctors();
-                    }
+                    JSONObject data = new JSONObject();
+                    try { data.put("id", doctor.getId()); } catch (JSONException ignored) {}
+                    TcpClient.sendRequest("DOCTOR_DELETE", data, new TcpClient.ResponseCallback() {
+                        @Override
+                        public void onSuccess(JSONObject response) {
+                            if (isFinishing() || isDestroyed()) return;
+                            Toast.makeText(AdminManageDoctorsActivity.this, "Đã xóa bác sĩ thành công!", Toast.LENGTH_SHORT).show();
+                            loadDoctors();
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            if (!isFinishing() && !isDestroyed()) {
+                                Toast.makeText(AdminManageDoctorsActivity.this, message, Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
                 })
                 .setNegativeButton("Hủy", null)
                 .show();
@@ -118,6 +148,11 @@ public class AdminManageDoctorsActivity extends AppCompatActivity {
     }
 
     private void showAddDoctorDialog() {
+        if (specialtyList.isEmpty()) {
+            Toast.makeText(this, "Đang tải danh sách chuyên khoa từ Server TCP...", Toast.LENGTH_SHORT).show();
+            loadSpecialties();
+            return;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle("Thêm Bác Sĩ Mới");
 
@@ -129,11 +164,9 @@ public class AdminManageDoctorsActivity extends AppCompatActivity {
         EditText etDocFee = view.findViewById(R.id.etDocFee);
         EditText etDocBio = view.findViewById(R.id.etDocBio);
 
-        List<Specialty> specs = doctorDao.getAllSpecialties();
         List<String> specNames = new ArrayList<>();
-        for (Specialty s : specs) specNames.add(s.getName());
-        ArrayAdapter<String> specAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, specNames);
-        spinnerDocSpecialty.setAdapter(specAdapter);
+        for (Specialty s : specialtyList) specNames.add(s.getName());
+        spinnerDocSpecialty.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, specNames));
 
         builder.setView(view);
         builder.setPositiveButton("Lưu Bác Sĩ", (dialog, which) -> {
@@ -142,30 +175,25 @@ public class AdminManageDoctorsActivity extends AppCompatActivity {
                 Toast.makeText(this, "Họ tên bác sĩ không được để trống!", Toast.LENGTH_SHORT).show();
                 return;
             }
-            int specPos = spinnerDocSpecialty.getSelectedItemPosition();
-            Specialty selSpec = specs.get(specPos);
-
+            Specialty selSpec = specialtyList.get(spinnerDocSpecialty.getSelectedItemPosition());
             int exp = 5;
             try { exp = Integer.parseInt(etDocExp.getText().toString().trim()); } catch (Exception ignored) {}
             double fee = 200000;
             try { fee = Double.parseDouble(etDocFee.getText().toString().trim()); } catch (Exception ignored) {}
 
-            Doctor newDoc = new Doctor(0, 0, name, selSpec.getId(), selSpec.getName(),
-                    etDocDegree.getText().toString().trim(), exp, fee, 5.0f, etDocBio.getText().toString().trim());
-
-            boolean ok = doctorDao.addDoctor(newDoc);
-            if (ok) {
-                auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_ADMIN,
-                        "THÊM BÁC SĨ", "Admin đã thêm mới bác sĩ: " + name + " (Chuyên khoa: " + selSpec.getName() + ")");
-                Toast.makeText(this, "Thêm bác sĩ thành công!", Toast.LENGTH_SHORT).show();
-                loadDoctors();
-            }
+            saveDoctorOverTcp(0, name, selSpec.getId(), etDocDegree.getText().toString().trim(),
+                    exp, fee, etDocBio.getText().toString().trim(), "Thêm bác sĩ thành công!");
         });
         builder.setNegativeButton("Hủy", null);
         builder.show();
     }
 
     private void showEditDoctorDialog(Doctor doctor) {
+        if (specialtyList.isEmpty()) {
+            Toast.makeText(this, "Đang tải danh sách chuyên khoa từ Server TCP...", Toast.LENGTH_SHORT).show();
+            loadSpecialties();
+            return;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle("Sửa Bác Sĩ: " + doctor.getFullName());
 
@@ -183,38 +211,58 @@ public class AdminManageDoctorsActivity extends AppCompatActivity {
         etDocFee.setText(String.valueOf((int) doctor.getConsultationFee()));
         etDocBio.setText(doctor.getBio());
 
-        List<Specialty> specs = doctorDao.getAllSpecialties();
         List<String> specNames = new ArrayList<>();
         int selIdx = 0;
-        for (int i = 0; i < specs.size(); i++) {
-            specNames.add(specs.get(i).getName());
-            if (specs.get(i).getId() == doctor.getSpecialtyId()) selIdx = i;
+        for (int i = 0; i < specialtyList.size(); i++) {
+            specNames.add(specialtyList.get(i).getName());
+            if (specialtyList.get(i).getId() == doctor.getSpecialtyId()) selIdx = i;
         }
-        ArrayAdapter<String> specAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, specNames);
-        spinnerDocSpecialty.setAdapter(specAdapter);
+        spinnerDocSpecialty.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, specNames));
         spinnerDocSpecialty.setSelection(selIdx);
 
         builder.setView(view);
         builder.setPositiveButton("Cập nhật", (dialog, which) -> {
-            doctor.setFullName(etDocName.getText().toString().trim());
-            int specPos = spinnerDocSpecialty.getSelectedItemPosition();
-            Specialty selSpec = specs.get(specPos);
-            doctor.setSpecialtyId(selSpec.getId());
-            doctor.setSpecialtyName(selSpec.getName());
-            doctor.setDegree(etDocDegree.getText().toString().trim());
-            try { doctor.setExperienceYears(Integer.parseInt(etDocExp.getText().toString().trim())); } catch (Exception ignored) {}
-            try { doctor.setConsultationFee(Double.parseDouble(etDocFee.getText().toString().trim())); } catch (Exception ignored) {}
-            doctor.setBio(etDocBio.getText().toString().trim());
+            Specialty selSpec = specialtyList.get(spinnerDocSpecialty.getSelectedItemPosition());
+            int exp = doctor.getExperienceYears();
+            try { exp = Integer.parseInt(etDocExp.getText().toString().trim()); } catch (Exception ignored) {}
+            double fee = doctor.getConsultationFee();
+            try { fee = Double.parseDouble(etDocFee.getText().toString().trim()); } catch (Exception ignored) {}
 
-            boolean ok = doctorDao.updateDoctor(doctor);
-            if (ok) {
-                auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_ADMIN,
-                        "CẬP NHẬT BÁC SĨ", "Admin đã cập nhật thông tin bác sĩ: " + doctor.getFullName());
-                Toast.makeText(this, "Cập nhật thành công!", Toast.LENGTH_SHORT).show();
-                loadDoctors();
-            }
+            saveDoctorOverTcp(doctor.getId(), etDocName.getText().toString().trim(), selSpec.getId(),
+                    etDocDegree.getText().toString().trim(), exp, fee, etDocBio.getText().toString().trim(),
+                    "Cập nhật thành công!");
         });
         builder.setNegativeButton("Hủy", null);
         builder.show();
+    }
+
+    private void saveDoctorOverTcp(int id, String name, int specialtyId, String degree,
+                                   int exp, double fee, String bio, String successMsg) {
+        JSONObject data = new JSONObject();
+        try {
+            if (id > 0) data.put("id", id);
+            data.put("fullName", name);
+            data.put("specialtyId", specialtyId);
+            data.put("degree", degree);
+            data.put("experienceYears", exp);
+            data.put("consultationFee", fee);
+            data.put("bio", bio);
+        } catch (JSONException ignored) {}
+
+        TcpClient.sendRequest("DOCTOR_SAVE", data, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(AdminManageDoctorsActivity.this, successMsg, Toast.LENGTH_SHORT).show();
+                loadDoctors();
+            }
+
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(AdminManageDoctorsActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 }

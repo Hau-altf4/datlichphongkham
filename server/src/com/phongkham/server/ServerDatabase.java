@@ -1625,6 +1625,23 @@ public class ServerDatabase {
 
     static final List<JSONObject> settings = new ArrayList<>();
 
+    static List<JSONObject> usersList() { return users; }
+    static List<JSONObject> specialtiesList() { return specialties; }
+    static List<JSONObject> doctorsList() { return doctors; }
+    static List<JSONObject> appointmentsList() { return appointments; }
+    static List<JSONObject> medicalRecordsList() { return medicalRecords; }
+    static List<JSONObject> invoicesList() { return invoices; }
+    static List<JSONObject> paymentsList() { return payments; }
+
+    static JSONObject createUserEntry(int id, String name, String email, String phone, String pass, String role) {
+        return createUser(id, name, email, phone, pass, role);
+    }
+
+    static JSONObject createDoctorEntry(int id, int userId, String name, int specId, String specName,
+                                        String deg, int exp, double fee, double rating, String bio, String days) {
+        return createDoctor(id, userId, name, specId, specName, deg, exp, fee, rating, bio, days);
+    }
+
     static int cancellationHours() {
         return settings.stream().filter(row -> "cancellationHours".equals(row.optString("code")))
                 .mapToInt(row -> row.optInt("value")).findFirst().orElse(2);

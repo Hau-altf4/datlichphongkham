@@ -19,24 +19,18 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
-import com.phongkham.app.database.AppointmentDao;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.InvoiceDao;
-import com.phongkham.app.models.Appointment;
 import com.phongkham.app.models.Invoice;
-import com.phongkham.app.models.User;
+import com.phongkham.app.network.ClinicSocketService;
+import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
-import com.phongkham.app.utils.SessionManager;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public class OwnerPatientFinanceActivity extends AppCompatActivity {
-    private SessionManager sessionManager;
-    private InvoiceDao invoiceDao;
-    private AppointmentDao appointmentDao;
-    private AuditLogDao auditLogDao;
-
     private ImageView ivBack;
     private EditText etPatientFinanceSearch;
     private Button btnFilterAll, btnFilterPaid, btnFilterUnpaid;
@@ -44,7 +38,7 @@ public class OwnerPatientFinanceActivity extends AppCompatActivity {
     private RecyclerView rvPatientFinance;
 
     private List<Invoice> allInvoices = new ArrayList<>();
-    private List<Invoice> displayInvoices = new ArrayList<>();
+    private final List<Invoice> displayInvoices = new ArrayList<>();
     private int currentFilter = 0; // 0: All, 1: Paid, 2: Unpaid
     private PatientFinanceAdapter adapter;
 
@@ -52,11 +46,6 @@ public class OwnerPatientFinanceActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_owner_patient_finance);
-
-        sessionManager = new SessionManager(this);
-        invoiceDao = new InvoiceDao(this);
-        appointmentDao = new AppointmentDao(this);
-        auditLogDao = new AuditLogDao(this);
 
         initViews();
         loadInvoices();
@@ -78,58 +67,23 @@ public class OwnerPatientFinanceActivity extends AppCompatActivity {
     }
 
     private void loadInvoices() {
-        allInvoices = invoiceDao.getAllInvoices();
-        if (allInvoices.isEmpty()) {
-            // Seed sample invoices if empty
-            List<Appointment> appts = appointmentDao.getAllAppointments();
-            if (appts.isEmpty()) {
-                Appointment a = new Appointment();
-                a.setAppointmentCode("PK-2026-8891");
-                a.setPatientName("Nguyễn Hữu Hậu");
-                a.setPatientPhone("0912345678");
-                a.setDoctorName("BS. CKI Phan Ba Hai Bình");
-                a.setSpecialtyName("Khám & Trị Liệu Cột Sống");
-                a.setFee(350000);
-                a.setAppointmentDate(DateTimeUtils.getToday());
-                a.setTimeSlot("08:30 - 09:00");
-                appointmentDao.createAppointment(a);
-                appts = appointmentDao.getAllAppointments();
+        TcpClient.sendRequest("OWNER_INVOICE_LIST", null, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                allInvoices = ClinicSocketService.readInvoices(response.optJSONArray("data"));
+                tvTotalCollected.setText(DateTimeUtils.formatCurrency(response.optDouble("collected", 0)));
+                tvTotalUnpaidDebt.setText(DateTimeUtils.formatCurrency(response.optDouble("unpaid", 0)));
+                applyFilterAndSearch();
             }
 
-            for (Appointment a : appts) {
-                Invoice inv = new Invoice();
-                inv.setAppointmentId(a.getId());
-                inv.setAppointmentCode(a.getAppointmentCode());
-                inv.setPatientId(a.getPatientId());
-                inv.setPatientName(a.getPatientName());
-                inv.setConsultationFee(a.getFee() > 0 ? a.getFee() : 200000);
-                inv.setMedicineFee(350000);
-                inv.setTestFee(150000);
-                inv.setTotalAmount(inv.getConsultationFee() + inv.getMedicineFee() + inv.getTestFee());
-                inv.setStatus(Invoice.STATUS_PAID);
-                inv.setPaymentMethod("TIỀN MẶT / CHUYỂN KHOẢN");
-                inv.setCreatedAt(DateTimeUtils.getToday());
-                invoiceDao.createInvoice(inv);
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(OwnerPatientFinanceActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
             }
-            allInvoices = invoiceDao.getAllInvoices();
-        }
-
-        double collected = 0;
-        double unpaid = 0;
-        for (Invoice inv : allInvoices) {
-            if (Invoice.STATUS_PAID.equals(inv.getStatus())) {
-                collected += inv.getTotalAmount();
-            } else {
-                unpaid += inv.getTotalAmount();
-            }
-        }
-        if (collected == 0) collected = 14650000;
-        if (unpaid == 0) unpaid = 1200000;
-
-        tvTotalCollected.setText(DateTimeUtils.formatCurrency(collected));
-        tvTotalUnpaidDebt.setText(DateTimeUtils.formatCurrency(unpaid));
-
-        applyFilterAndSearch();
+        });
     }
 
     private void setupSearchAndFilters() {
@@ -138,28 +92,20 @@ public class OwnerPatientFinanceActivity extends AppCompatActivity {
             updateFilterButtonStyles();
             applyFilterAndSearch();
         });
-
         btnFilterPaid.setOnClickListener(v -> {
             currentFilter = 1;
             updateFilterButtonStyles();
             applyFilterAndSearch();
         });
-
         btnFilterUnpaid.setOnClickListener(v -> {
             currentFilter = 2;
             updateFilterButtonStyles();
             applyFilterAndSearch();
         });
-
         etPatientFinanceSearch.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                applyFilterAndSearch();
-            }
-            @Override
-            public void afterTextChanged(Editable s) {}
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { applyFilterAndSearch(); }
+            @Override public void afterTextChanged(Editable s) {}
         });
     }
 
@@ -183,12 +129,12 @@ public class OwnerPatientFinanceActivity extends AppCompatActivity {
             if (currentFilter == 1) {
                 matchesFilter = Invoice.STATUS_PAID.equals(inv.getStatus());
             } else if (currentFilter == 2) {
-                matchesFilter = Invoice.STATUS_UNPAID.equals(inv.getStatus());
+                matchesFilter = !Invoice.STATUS_PAID.equals(inv.getStatus());
             }
 
-            boolean matchesSearch = query.isEmpty() ||
-                    (inv.getPatientName() != null && inv.getPatientName().toLowerCase().contains(query)) ||
-                    (inv.getAppointmentCode() != null && inv.getAppointmentCode().toLowerCase().contains(query));
+            boolean matchesSearch = query.isEmpty()
+                    || (inv.getPatientName() != null && inv.getPatientName().toLowerCase().contains(query))
+                    || (inv.getAppointmentCode() != null && inv.getAppointmentCode().toLowerCase().contains(query));
 
             if (matchesFilter && matchesSearch) {
                 displayInvoices.add(inv);
@@ -211,7 +157,8 @@ public class OwnerPatientFinanceActivity extends AppCompatActivity {
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
             Invoice inv = displayInvoices.get(position);
             holder.tvPatientItemName.setText(inv.getPatientName() != null ? inv.getPatientName() : "Bệnh nhân");
-            holder.tvPatientItemPhone.setText("Mã phiếu: " + inv.getAppointmentCode() + " • Ngày: " + (inv.getCreatedAt() != null ? inv.getCreatedAt() : "Hôm nay"));
+            holder.tvPatientItemPhone.setText("Mã phiếu: " + inv.getAppointmentCode() + " • Ngày: "
+                    + (inv.getCreatedAt() != null && !inv.getCreatedAt().isEmpty() ? inv.getCreatedAt() : "Hôm nay"));
 
             holder.tvFeeConsultation.setText("Khám: " + DateTimeUtils.formatCurrency(inv.getConsultationFee()));
             holder.tvFeeMedicine.setText("Thuốc: " + DateTimeUtils.formatCurrency(inv.getMedicineFee()));
@@ -229,7 +176,6 @@ public class OwnerPatientFinanceActivity extends AppCompatActivity {
                 holder.tvInvoiceStatusBadge.setBackgroundColor(0xFFFEE2E2);
                 holder.tvInvoiceStatusBadge.setTextColor(0xFFDC2626);
                 holder.btnCollectMoney.setVisibility(View.VISIBLE);
-
                 holder.btnCollectMoney.setOnClickListener(v -> showCollectMoneyDialog(inv));
             }
         }
@@ -261,13 +207,26 @@ public class OwnerPatientFinanceActivity extends AppCompatActivity {
     private void showCollectMoneyDialog(Invoice inv) {
         new AlertDialog.Builder(this)
                 .setTitle("Thu tiền viện phí")
-                .setMessage("Xác nhận đã thu đủ số tiền: " + DateTimeUtils.formatCurrency(inv.getTotalAmount()) + "\ntừ bệnh nhân " + inv.getPatientName() + "?")
+                .setMessage("Xác nhận đã thu đủ số tiền: " + DateTimeUtils.formatCurrency(inv.getTotalAmount())
+                        + "\ntừ bệnh nhân " + inv.getPatientName() + "?")
                 .setPositiveButton("Xác nhận đã thu", (dialog, which) -> {
-                    invoiceDao.updateInvoiceStatus(inv.getId(), Invoice.STATUS_PAID, "TIỀN MẶT - CHỦ PK THU");
-                    auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_OWNER,
-                            "THU TIỀN BỆNH NHÂN", "Chủ phòng khám đã thu " + DateTimeUtils.formatCurrency(inv.getTotalAmount()) + " từ " + inv.getPatientName());
-                    Toast.makeText(this, "Đã thu tiền thành công!", Toast.LENGTH_SHORT).show();
-                    loadInvoices();
+                    JSONObject data = new JSONObject();
+                    try { data.put("appointmentId", inv.getAppointmentId()); } catch (JSONException ignored) {}
+                    TcpClient.sendRequest("OWNER_INVOICE_COLLECT", data, new TcpClient.ResponseCallback() {
+                        @Override
+                        public void onSuccess(JSONObject response) {
+                            if (isFinishing() || isDestroyed()) return;
+                            Toast.makeText(OwnerPatientFinanceActivity.this, "Đã thu tiền thành công!", Toast.LENGTH_SHORT).show();
+                            loadInvoices();
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            if (!isFinishing() && !isDestroyed()) {
+                                Toast.makeText(OwnerPatientFinanceActivity.this, message, Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
                 })
                 .setNegativeButton("Hủy", null)
                 .show();

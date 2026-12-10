@@ -1,9 +1,15 @@
 package com.phongkham.app.network;
 
 import com.phongkham.app.models.Appointment;
+import com.phongkham.app.models.AuditLog;
+import com.phongkham.app.models.ClinicRoom;
 import com.phongkham.app.models.Doctor;
-import com.phongkham.app.models.Specialty;
+import com.phongkham.app.models.Invoice;
 import com.phongkham.app.models.PrescriptionItem;
+import com.phongkham.app.models.ShiftAssignment;
+import com.phongkham.app.models.Specialty;
+import com.phongkham.app.models.TimeSlot;
+import com.phongkham.app.models.User;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -12,8 +18,11 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-public final class ClinicApi {
-    private ClinicApi() {}
+/**
+ * Tầng dịch vụ giao tiếp thuần TCP Socket tới máy chủ phòng khám.
+ */
+public final class ClinicSocketService {
+    private ClinicSocketService() {}
 
     public interface CatalogCallback<T> {
         void onLoaded(List<T> rows);
@@ -135,6 +144,114 @@ public final class ClinicApi {
                     row.optString("unit"), row.optString("dosage"), row.optString("instructions")));
         }
         return result;
+    }
+
+    public static List<User> readUsers(JSONArray rows) {
+        List<User> list = new ArrayList<>();
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            User u = new User();
+            u.setId(row.optInt("id"));
+            u.setFullName(row.optString("fullName"));
+            u.setEmail(row.optString("email"));
+            u.setPhone(row.optString("phone"));
+            u.setRole(row.optString("role"));
+            u.setLocked(row.optBoolean("isLocked"));
+            list.add(u);
+        }
+        return list;
+    }
+
+    public static List<AuditLog> readAuditLogs(JSONArray rows) {
+        List<AuditLog> list = new ArrayList<>();
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            AuditLog log = new AuditLog();
+            log.setId(row.optInt("id"));
+            log.setUserId(row.optInt("userId"));
+            log.setUserName(row.optString("userName"));
+            log.setUserRole(row.optString("userRole"));
+            log.setAction(row.optString("action"));
+            log.setDetails(row.optString("details"));
+            log.setTimestamp(row.optString("timestamp"));
+            list.add(log);
+        }
+        return list;
+    }
+
+    public static List<ClinicRoom> readRooms(JSONArray rows) {
+        List<ClinicRoom> list = new ArrayList<>();
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            ClinicRoom room = new ClinicRoom();
+            room.setMaPhong(row.optString("code"));
+            room.setTenPhong(row.optString("name"));
+            room.setLoaiPhong(row.optString("type"));
+            room.setTrangThai(row.optString("status"));
+            list.add(room);
+        }
+        return list;
+    }
+
+    public static List<ShiftAssignment> readShifts(JSONArray rows) {
+        List<ShiftAssignment> list = new ArrayList<>();
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            ShiftAssignment s = new ShiftAssignment();
+            s.setId(row.optInt("id"));
+            s.setMaCa(row.optString("maCa"));
+            s.setNgayLam(row.optString("ngayLam"));
+            s.setGioBatDau(row.optString("gioBatDau"));
+            s.setGioKetThuc(row.optString("gioKetThuc"));
+            s.setMaPhong(row.optString("maPhong"));
+            s.setTenPhong(row.optString("tenPhong"));
+            s.setMaBacSi(row.optInt("maBacSi"));
+            s.setTenBacSi(row.optString("tenBacSi"));
+            s.setTenYTa(row.optString("tenYTa"));
+            s.setTrangThai(row.optString("trangThai"));
+            list.add(s);
+        }
+        return list;
+    }
+
+    public static List<Invoice> readInvoices(JSONArray rows) {
+        List<Invoice> list = new ArrayList<>();
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            Invoice inv = new Invoice();
+            inv.setId(row.optInt("id"));
+            inv.setAppointmentId(row.optInt("appointmentId"));
+            inv.setAppointmentCode(row.optString("appointmentCode"));
+            inv.setPatientId(row.optInt("patientId"));
+            inv.setPatientName(row.optString("patientName"));
+            inv.setConsultationFee(row.optDouble("consultationFee"));
+            inv.setMedicineFee(row.optDouble("medicineFee"));
+            inv.setTestFee(row.optDouble("testFee"));
+            inv.setTotalAmount(row.optDouble("totalAmount"));
+            inv.setStatus(row.optString("status"));
+            inv.setPaymentMethod(row.optString("paymentMethod"));
+            inv.setCreatedAt(row.optString("createdAt"));
+            list.add(inv);
+        }
+        return list;
+    }
+
+    public static List<TimeSlot> readTimeSlots(JSONArray rows) {
+        List<TimeSlot> list = new ArrayList<>();
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            TimeSlot slot = new TimeSlot(0, row.optInt("doctorId"), row.optString("date"),
+                    row.optString("slotTime"), row.optInt("maxPatients", 3), row.optInt("bookedPatients", 0));
+            slot.setAvailable(row.optBoolean("available", true));
+            list.add(slot);
+        }
+        return list;
     }
 
     private static Appointment readAppointment(JSONObject row) {

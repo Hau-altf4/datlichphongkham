@@ -17,7 +17,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
-import com.phongkham.app.network.ClinicApi;
+import com.phongkham.app.network.ClinicSocketService;
 import com.phongkham.app.activities.AuthActivity;
 import com.phongkham.app.adapters.AppointmentAdapter;
 import com.phongkham.app.models.Appointment;
@@ -65,12 +65,12 @@ public class NurseMainActivity extends AppCompatActivity {
         etNurseSearch = findViewById(R.id.etNurseSearch);
         rvNurseQueue = findViewById(R.id.rvNurseQueue);
 
-        tvNurseHeaderName.setText("Y Tá: " + sessionManager.getFullName());
+        tvNurseHeaderName.setText("Y TÃ¡: " + sessionManager.getFullName());
         rvNurseQueue.setLayoutManager(new LinearLayoutManager(this));
     }
 
     private void loadQueue() {
-        ClinicApi.listAppointments("CLINICAL_NURSE_QUEUE", null, new ClinicApi.ListCallback() {
+        ClinicSocketService.listAppointments("CLINICAL_NURSE_QUEUE", null, new ClinicSocketService.ListCallback() {
             @Override public void onLoaded(List<Appointment> appointments) {
                 if (isFinishing()) return;
                 allList = appointments;
@@ -96,7 +96,7 @@ public class NurseMainActivity extends AppCompatActivity {
             }
         }
 
-        tvNurseQueueTitle.setText("Danh Sách Bệnh Nhân Đang Chờ Đo Sinh Hiệu & Khám (" + displayList.size() + ")");
+        tvNurseQueueTitle.setText("Danh SÃ¡ch Bá»‡nh NhÃ¢n Äang Chá» Äo Sinh Hiá»‡u & KhÃ¡m (" + displayList.size() + ")");
 
         if (displayList.isEmpty()) {
             tvNurseEmptyState.setVisibility(View.VISIBLE);
@@ -108,7 +108,7 @@ public class NurseMainActivity extends AppCompatActivity {
             adapter = new AppointmentAdapter(this, displayList, User.ROLE_NURSE, new AppointmentAdapter.OnAppointmentActionListener() {
                 @Override
                 public void onPrimaryAction(Appointment appointment) {
-                    // Mở màn hình Đo chỉ số sinh hiệu (Menu 3.8)
+                    // Má»Ÿ mÃ n hÃ¬nh Äo chá»‰ sá»‘ sinh hiá»‡u (Menu 3.8)
                     Intent intent = new Intent(NurseMainActivity.this, NurseMeasureVitalsActivity.class);
                     intent.putExtra("appointment", appointment);
                     startActivity(intent);
@@ -131,22 +131,22 @@ public class NurseMainActivity extends AppCompatActivity {
     private void showCallingDialog(Appointment appt) {
         currentCallingAppt = appt;
         tvCurrentCallingNumber.setText("#" + appt.getQueueNumber());
-        tvCurrentCallingPatient.setText("Bệnh nhân: " + appt.getPatientName());
-        tvCurrentCallingRoom.setText("Phòng khám: " + appt.getRoomCode() + " - " + appt.getDoctorName());
+        tvCurrentCallingPatient.setText("Bá»‡nh nhÃ¢n: " + appt.getPatientName());
+        tvCurrentCallingRoom.setText("PhÃ²ng khÃ¡m: " + appt.getRoomCode() + " - " + appt.getDoctorName());
 
         new AlertDialog.Builder(this)
-                .setTitle("📢 Gọi Bệnh Nhân Vào Phòng")
-                .setMessage("• Số thứ tự: #" + appt.getQueueNumber() + "\n" +
-                        "• Họ tên: " + appt.getPatientName() + " (" + appt.getPatientPhone() + ")\n" +
-                        "• Phòng khám: " + appt.getRoomCode() + "\n" +
-                        "• Bác sĩ: " + appt.getDoctorName() + "\n\n" +
-                        "Chọn hành động tiếp theo:")
-                .setPositiveButton("Đo Chỉ Số Sinh Hiệu", (dialog, which) -> {
+                .setTitle("ðŸ“¢ Gá»i Bá»‡nh NhÃ¢n VÃ o PhÃ²ng")
+                .setMessage("â€¢ Sá»‘ thá»© tá»±: #" + appt.getQueueNumber() + "\n" +
+                        "â€¢ Há» tÃªn: " + appt.getPatientName() + " (" + appt.getPatientPhone() + ")\n" +
+                        "â€¢ PhÃ²ng khÃ¡m: " + appt.getRoomCode() + "\n" +
+                        "â€¢ BÃ¡c sÄ©: " + appt.getDoctorName() + "\n\n" +
+                        "Chá»n hÃ nh Ä‘á»™ng tiáº¿p theo:")
+                .setPositiveButton("Äo Chá»‰ Sá»‘ Sinh Hiá»‡u", (dialog, which) -> {
                     Intent intent = new Intent(NurseMainActivity.this, NurseMeasureVitalsActivity.class);
                     intent.putExtra("appointment", appt);
                     startActivity(intent);
                 })
-                .setNeutralButton("Đóng", null)
+                .setNeutralButton("ÄÃ³ng", null)
                 .show();
     }
 
@@ -162,15 +162,15 @@ public class NurseMainActivity extends AppCompatActivity {
                     return;
                 }
             }
-            Toast.makeText(this, "Không còn bệnh nhân nào đang chờ tiếp theo!", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "KhÃ´ng cÃ²n bá»‡nh nhÃ¢n nÃ o Ä‘ang chá» tiáº¿p theo!", Toast.LENGTH_SHORT).show();
         });
 
         btnRecallPatient.setOnClickListener(v -> {
             if (currentCallingAppt != null) {
                 currentCallingAppt.setCallCount(currentCallingAppt.getCallCount() + 1);
-                Toast.makeText(this, "🔊 Đang phát thông báo gọi lại lần " + currentCallingAppt.getCallCount() + " cho STT #" + currentCallingAppt.getQueueNumber(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "ðŸ”Š Äang phÃ¡t thÃ´ng bÃ¡o gá»i láº¡i láº§n " + currentCallingAppt.getCallCount() + " cho STT #" + currentCallingAppt.getQueueNumber(), Toast.LENGTH_LONG).show();
             } else {
-                Toast.makeText(this, "Chưa có bệnh nhân nào được chọn để gọi lại!", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "ChÆ°a cÃ³ bá»‡nh nhÃ¢n nÃ o Ä‘Æ°á»£c chá»n Ä‘á»ƒ gá»i láº¡i!", Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -189,14 +189,14 @@ public class NurseMainActivity extends AppCompatActivity {
 
         ivNurseLogout.setOnClickListener(v -> {
             new AlertDialog.Builder(this)
-                    .setTitle("Đăng xuất")
-                    .setMessage("Bạn có chắc chắn muốn đăng xuất tài khoản Y tá?")
-                    .setPositiveButton("Đăng xuất", (dialog, which) -> {
+                    .setTitle("ÄÄƒng xuáº¥t")
+                    .setMessage("Báº¡n cÃ³ cháº¯c cháº¯n muá»‘n Ä‘Äƒng xuáº¥t tÃ i khoáº£n Y tÃ¡?")
+                    .setPositiveButton("ÄÄƒng xuáº¥t", (dialog, which) -> {
                         sessionManager.logout();
                         startActivity(new Intent(NurseMainActivity.this, AuthActivity.class));
                         finish();
                     })
-                    .setNegativeButton("Hủy", null)
+                    .setNegativeButton("Há»§y", null)
                     .show();
         });
     }

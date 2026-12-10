@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -11,15 +12,14 @@ import androidx.cardview.widget.CardView;
 
 import com.phongkham.app.R;
 import com.phongkham.app.activities.AuthActivity;
-import com.phongkham.app.database.AppointmentDao;
-import com.phongkham.app.database.InvoiceDao;
+import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
 import com.phongkham.app.utils.SessionManager;
 
+import org.json.JSONObject;
+
 public class AdminMainActivity extends AppCompatActivity {
     private SessionManager sessionManager;
-    private AppointmentDao appointmentDao;
-    private InvoiceDao invoiceDao;
 
     private TextView tvAdminHeaderName, tvStatTotalAppointments, tvStatRevenue;
     private ImageView ivAdminLogout;
@@ -31,8 +31,6 @@ public class AdminMainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_admin_main);
 
         sessionManager = new SessionManager(this);
-        appointmentDao = new AppointmentDao(this);
-        invoiceDao = new InvoiceDao(this);
 
         initViews();
         loadStats();
@@ -57,11 +55,23 @@ public class AdminMainActivity extends AppCompatActivity {
     }
 
     private void loadStats() {
-        int totalAppts = appointmentDao.getAllAppointments().size();
-        double revenue = invoiceDao.getTotalRevenue();
+        TcpClient.sendRequest("ADMIN_DASHBOARD_SUMMARY", null, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                JSONObject data = response.optJSONObject("data");
+                if (data == null) return;
+                tvStatTotalAppointments.setText(String.valueOf(data.optInt("totalAppointments", 0)));
+                tvStatRevenue.setText(DateTimeUtils.formatCurrency(data.optDouble("totalRevenue", 0)));
+            }
 
-        tvStatTotalAppointments.setText(String.valueOf(totalAppts));
-        tvStatRevenue.setText(DateTimeUtils.formatCurrency(revenue > 0 ? revenue : 550000));
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(AdminMainActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 
     private void setupListeners() {
@@ -78,6 +88,7 @@ public class AdminMainActivity extends AppCompatActivity {
                     .setTitle("Đăng xuất")
                     .setMessage("Bạn có chắc chắn muốn đăng xuất tài khoản Quản trị viên?")
                     .setPositiveButton("Đăng xuất", (dialog, which) -> {
+                        TcpClient.closeSession();
                         sessionManager.logout();
                         startActivity(new Intent(AdminMainActivity.this, AuthActivity.class));
                         finish();

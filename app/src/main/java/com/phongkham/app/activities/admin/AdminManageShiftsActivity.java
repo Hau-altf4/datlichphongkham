@@ -15,12 +15,13 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
 import com.phongkham.app.adapters.ShiftAdapter;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.ShiftDao;
 import com.phongkham.app.models.ShiftAssignment;
-import com.phongkham.app.models.User;
+import com.phongkham.app.network.ClinicSocketService;
+import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
-import com.phongkham.app.utils.SessionManager;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,10 +31,6 @@ public class AdminManageShiftsActivity extends AppCompatActivity {
     private TextView btnAddShift, tvEmptyShifts;
     private RecyclerView rvShifts;
 
-    private ShiftDao shiftDao;
-    private AuditLogDao auditLogDao;
-    private SessionManager sessionManager;
-
     private List<ShiftAssignment> shiftList = new ArrayList<>();
     private ShiftAdapter adapter;
 
@@ -41,10 +38,6 @@ public class AdminManageShiftsActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin_manage_shifts);
-
-        shiftDao = new ShiftDao(this);
-        auditLogDao = new AuditLogDao(this);
-        sessionManager = new SessionManager(this);
 
         initViews();
         loadShifts();
@@ -61,34 +54,60 @@ public class AdminManageShiftsActivity extends AppCompatActivity {
     }
 
     private void loadShifts() {
-        String today = DateTimeUtils.getToday();
-        shiftList = shiftDao.getShiftsByDate(today);
+        JSONObject data = new JSONObject();
+        try { data.put("date", DateTimeUtils.getToday()); } catch (JSONException ignored) {}
 
-        if (shiftList.isEmpty()) {
-            tvEmptyShifts.setVisibility(View.VISIBLE);
-            rvShifts.setVisibility(View.GONE);
-        } else {
-            tvEmptyShifts.setVisibility(View.GONE);
-            rvShifts.setVisibility(View.VISIBLE);
+        TcpClient.sendRequest("ADMIN_SHIFT_LIST", data, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                shiftList = ClinicSocketService.readShifts(response.optJSONArray("data"));
+                if (shiftList.isEmpty()) {
+                    tvEmptyShifts.setVisibility(View.VISIBLE);
+                    rvShifts.setVisibility(View.GONE);
+                } else {
+                    tvEmptyShifts.setVisibility(View.GONE);
+                    rvShifts.setVisibility(View.VISIBLE);
 
-            adapter = new ShiftAdapter(this, shiftList, shift -> {
-                new AlertDialog.Builder(this)
-                        .setTitle("Xóa ca phân công")
-                        .setMessage("Bạn có chắc muốn xóa ca làm của " + shift.getTenBacSi() + " tại " + shift.getTenPhong() + "?")
-                        .setPositiveButton("Xóa", (dialog, which) -> {
-                            boolean ok = shiftDao.deleteShift(shift.getId());
-                            if (ok) {
-                                auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_ADMIN,
-                                        "HỦY PHÂN CA", "Admin hủy phân ca làm việc ID: " + shift.getId());
-                                Toast.makeText(this, "Đã xóa ca phân công!", Toast.LENGTH_SHORT).show();
-                                loadShifts();
-                            }
-                        })
-                        .setNegativeButton("Hủy", null)
-                        .show();
-            });
-            rvShifts.setAdapter(adapter);
-        }
+                    adapter = new ShiftAdapter(AdminManageShiftsActivity.this, shiftList, shift -> {
+                        new AlertDialog.Builder(AdminManageShiftsActivity.this)
+                                .setTitle("Xóa ca phân công")
+                                .setMessage("Bạn có chắc muốn xóa ca làm của " + shift.getTenBacSi() + " tại " + shift.getTenPhong() + "?")
+                                .setPositiveButton("Xóa", (dialog, which) -> deleteShiftOverTcp(shift.getId()))
+                                .setNegativeButton("Hủy", null)
+                                .show();
+                    });
+                    rvShifts.setAdapter(adapter);
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(AdminManageShiftsActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
+    private void deleteShiftOverTcp(int id) {
+        JSONObject data = new JSONObject();
+        try { data.put("id", id); } catch (JSONException ignored) {}
+        TcpClient.sendRequest("ADMIN_SHIFT_DELETE", data, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(AdminManageShiftsActivity.this, "Đã xóa ca phân công!", Toast.LENGTH_SHORT).show();
+                loadShifts();
+            }
+
+            @Override
+            public void onError(String message) {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(AdminManageShiftsActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 
     private void setupListeners() {
@@ -98,7 +117,7 @@ public class AdminManageShiftsActivity extends AppCompatActivity {
 
     private void showAddShiftDialog() {
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("Phân ca trực & Phân công Y tá (Menu 5.4)");
+        builder.setTitle("Phân ca trực & Phân công Y tá");
 
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_add_shift, null);
         EditText etShiftName = view.findViewById(R.id.etShiftName);
@@ -129,28 +148,33 @@ public class AdminManageShiftsActivity extends AppCompatActivity {
                 return;
             }
 
-            ShiftAssignment s = new ShiftAssignment();
-            s.setMaCa(name);
-            s.setNgayLam(date);
-            s.setGioBatDau(start);
-            s.setGioKetThuc(end);
-            s.setMaPhong(room.contains("-") ? room.split("-")[0].trim() : "P101");
-            s.setTenPhong(room);
-            s.setMaBacSi(2);
-            s.setTenBacSi(doctor);
-            s.setMaYTa(4);
-            s.setTenYTa(nurse.isEmpty() ? "ĐD. Phụ trách chung" : nurse);
-            s.setTrangThai("Hoạt động");
+            JSONObject data = new JSONObject();
+            try {
+                data.put("maCa", name);
+                data.put("ngayLam", date);
+                data.put("gioBatDau", start);
+                data.put("gioKetThuc", end);
+                data.put("maPhong", room.contains("-") ? room.split("-")[0].trim() : (room.isEmpty() ? "P101" : room));
+                data.put("tenPhong", room.isEmpty() ? "P101" : room);
+                data.put("tenBacSi", doctor);
+                data.put("tenYTa", nurse.isEmpty() ? "ĐD. Phụ trách chung" : nurse);
+            } catch (JSONException ignored) {}
 
-            boolean ok = shiftDao.addShift(s);
-            if (ok) {
-                auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_ADMIN,
-                        "PHÂN CA LÀM VIỆC", "Admin phân ca '" + name + "' cho BS " + doctor + " & Y tá " + nurse + " tại " + room);
-                Toast.makeText(AdminManageShiftsActivity.this, "Phân ca làm việc thành công!", Toast.LENGTH_SHORT).show();
-                loadShifts();
-            } else {
-                Toast.makeText(AdminManageShiftsActivity.this, "Phân ca thất bại!", Toast.LENGTH_SHORT).show();
-            }
+            TcpClient.sendRequest("ADMIN_SHIFT_SAVE", data, new TcpClient.ResponseCallback() {
+                @Override
+                public void onSuccess(JSONObject response) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(AdminManageShiftsActivity.this, "Phân ca làm việc thành công!", Toast.LENGTH_SHORT).show();
+                    loadShifts();
+                }
+
+                @Override
+                public void onError(String message) {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(AdminManageShiftsActivity.this, message, Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
         });
 
         builder.setNegativeButton("Hủy", null);

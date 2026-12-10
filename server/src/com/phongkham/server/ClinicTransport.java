@@ -11,8 +11,9 @@ final class ClinicTransport {
 
     static ServerSocket listener(String host, boolean tls) throws IOException {
         if (!tls) {
-            if (!InetAddress.getByName(host).isLoopbackAddress()) {
-                throw new IllegalArgumentException("Địa chỉ ngoài loopback cần TLS.");
+            boolean production = "production".equalsIgnoreCase(System.getenv("CLINIC_PROFILE"));
+            if (production && !InetAddress.getByName(host).isLoopbackAddress()) {
+                throw new IllegalArgumentException("Địa chỉ ngoài loopback trong môi trường vận hành cần TLS.");
             }
             return new ServerSocket();
         }

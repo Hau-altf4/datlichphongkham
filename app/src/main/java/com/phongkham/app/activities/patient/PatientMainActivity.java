@@ -19,7 +19,7 @@ import com.phongkham.app.R;
 import com.phongkham.app.activities.AuthActivity;
 import com.phongkham.app.adapters.DoctorAdapter;
 import com.phongkham.app.adapters.SpecialtyAdapter;
-import com.phongkham.app.network.ClinicApi;
+import com.phongkham.app.network.ClinicSocketService;
 import com.phongkham.app.models.Doctor;
 import com.phongkham.app.models.Specialty;
 import com.phongkham.app.utils.SessionManager;
@@ -64,12 +64,12 @@ public class PatientMainActivity extends AppCompatActivity {
         rvSpecialties = findViewById(R.id.rvSpecialties);
         rvDoctors = findViewById(R.id.rvDoctors);
 
-        tvWelcomePatient.setText("Xin chào, " + sessionManager.getFullName());
+        tvWelcomePatient.setText("Xin chÃ o, " + sessionManager.getFullName());
     }
 
     private void setupData() {
         rvSpecialties.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
-        ClinicApi.listSpecialties(new ClinicApi.CatalogCallback<Specialty>() {
+        ClinicSocketService.listSpecialties(new ClinicSocketService.CatalogCallback<Specialty>() {
             @Override public void onLoaded(List<Specialty> entries) {
                 if (isFinishing()) return;
                 SpecialtyAdapter adapter = new SpecialtyAdapter(PatientMainActivity.this, entries, specialty -> {
@@ -127,14 +127,14 @@ public class PatientMainActivity extends AppCompatActivity {
 
         ivLogout.setOnClickListener(v -> {
             new AlertDialog.Builder(this)
-                    .setTitle("Đăng xuất")
-                    .setMessage("Bạn có chắc chắn muốn đăng xuất tài khoản?")
-                    .setPositiveButton("Đăng xuất", (dialog, which) -> {
+                    .setTitle("ÄÄƒng xuáº¥t")
+                    .setMessage("Báº¡n cÃ³ cháº¯c cháº¯n muá»‘n Ä‘Äƒng xuáº¥t tÃ i khoáº£n?")
+                    .setPositiveButton("ÄÄƒng xuáº¥t", (dialog, which) -> {
                         sessionManager.logout();
                         startActivity(new Intent(PatientMainActivity.this, AuthActivity.class));
                         finish();
                     })
-                    .setNegativeButton("Hủy", null)
+                    .setNegativeButton("Há»§y", null)
                     .show();
         });
     }
@@ -154,7 +154,7 @@ public class PatientMainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        ClinicApi.listDoctors(new ClinicApi.CatalogCallback<Doctor>() {
+        ClinicSocketService.listDoctors(new ClinicSocketService.CatalogCallback<Doctor>() {
             @Override public void onLoaded(List<Doctor> entries) {
                 if (isFinishing()) return;
                 availableDoctors.clear();

@@ -16,7 +16,7 @@ import com.phongkham.app.R;
 import com.phongkham.app.adapters.AppointmentAdapter;
 import com.phongkham.app.models.Appointment;
 import com.phongkham.app.models.User;
-import com.phongkham.app.network.ClinicApi;
+import com.phongkham.app.network.ClinicSocketService;
 import com.phongkham.app.network.TcpClient;
 
 import java.util.ArrayList;
@@ -51,7 +51,7 @@ public class PatientAppointmentsActivity extends AppCompatActivity {
     }
 
     private void loadAppointments() {
-        ClinicApi.listAppointments("APPOINTMENT_LIST_OWN", null, new ClinicApi.ListCallback() {
+        ClinicSocketService.listAppointments("APPOINTMENT_LIST_OWN", null, new ClinicSocketService.ListCallback() {
             @Override public void onLoaded(List<Appointment> rows) {
                 if (isFinishing()) return;
                 appointmentList = rows;
@@ -75,7 +75,7 @@ public class PatientAppointmentsActivity extends AppCompatActivity {
             adapter = new AppointmentAdapter(this, appointmentList, User.ROLE_PATIENT, new AppointmentAdapter.OnAppointmentActionListener() {
                 @Override
                 public void onPrimaryAction(Appointment appointment) {
-                    // Xem kết quả khám / đơn thuốc nếu COMPLETED
+                    // Xem káº¿t quáº£ khÃ¡m / Ä‘Æ¡n thuá»‘c náº¿u COMPLETED
                     if (Appointment.STATUS_COMPLETED.equals(appointment.getStatus())) {
                         Intent intent = new Intent(PatientAppointmentsActivity.this, MedicalRecordDetailActivity.class);
                         intent.putExtra("appointment", appointment);
@@ -90,7 +90,7 @@ public class PatientAppointmentsActivity extends AppCompatActivity {
                     if (Appointment.STATUS_COMPLETED.equals(appointment.getStatus())) {
                         showAppointmentDetailDialog(appointment);
                     } else {
-                        // Hủy lịch
+                        // Há»§y lá»‹ch
                         handleCancelAppointment(appointment);
                     }
                 }
@@ -106,23 +106,23 @@ public class PatientAppointmentsActivity extends AppCompatActivity {
 
     private void handleCancelAppointment(Appointment appointment) {
         android.widget.EditText reason = new android.widget.EditText(this);
-        reason.setHint("Lý do hủy lịch");
+        reason.setHint("LÃ½ do há»§y lá»‹ch");
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Hủy lịch " + appointment.getAppointmentCode())
+                .setTitle("Há»§y lá»‹ch " + appointment.getAppointmentCode())
                 .setView(reason)
-                .setPositiveButton("Hủy lịch này", null)
-                .setNegativeButton("Giữ lại lịch", null)
+                .setPositiveButton("Há»§y lá»‹ch nÃ y", null)
+                .setNegativeButton("Giá»¯ láº¡i lá»‹ch", null)
                 .create();
         dialog.setOnShowListener(ignored -> {
             android.widget.Button confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             confirm.setOnClickListener(button -> {
                 String reasonText = reason.getText().toString().trim();
                 if (reasonText.isEmpty()) {
-                    reason.setError("Vui lòng nhập lý do hủy.");
+                    reason.setError("Vui lÃ²ng nháº­p lÃ½ do há»§y.");
                     return;
                 }
                 confirm.setEnabled(false);
-                ClinicApi.appointmentAction("APPOINTMENT_CANCEL", appointment.getId(), "reason", reasonText,
+                ClinicSocketService.appointmentAction("APPOINTMENT_CANCEL", appointment.getId(), "reason", reasonText,
                         new TcpClient.ResponseCallback() {
                     @Override public void onSuccess(org.json.JSONObject response) {
                         dialog.dismiss();
@@ -147,20 +147,20 @@ public class PatientAppointmentsActivity extends AppCompatActivity {
     }
 
     private void showReferral(Appointment visit) {
-        ClinicApi.appointmentAction("REFERRAL_GET", visit.getId(), null, null, new TcpClient.ResponseCallback() {
+        ClinicSocketService.appointmentAction("REFERRAL_GET", visit.getId(), null, null, new TcpClient.ResponseCallback() {
             @Override public void onSuccess(org.json.JSONObject response) {
                 org.json.JSONObject referral = response.optJSONObject("data");
                 if (referral == null || isFinishing()) return;
-                String text = "Phòng khám Lê Lợi\nMã lần khám " + referral.optString("appointmentCode")
-                        + "\nBệnh nhân " + referral.optString("patientName")
-                        + "\nNơi tiếp nhận " + referral.optString("destination")
-                        + ("URGENT".equals(referral.optString("urgency")) ? "\nMức độ Khẩn cấp"
-                            : ("OUTSIDE_CAPACITY".equals(referral.optString("urgency")) ? "\nMức độ Vượt khả năng thực hiện" : ""))
-                        + "\nLý do " + referral.optString("reason")
-                        + "\nThời điểm " + referral.optString("createdAt");
-                new AlertDialog.Builder(PatientAppointmentsActivity.this).setTitle("Phiếu chuyển viện")
-                        .setMessage(text).setPositiveButton("In hoặc lưu PDF", (dialog, which) -> printReferral(text))
-                        .setNegativeButton("Đóng", null).show();
+                String text = "PhÃ²ng khÃ¡m LÃª Lá»£i\nMÃ£ láº§n khÃ¡m " + referral.optString("appointmentCode")
+                        + "\nBá»‡nh nhÃ¢n " + referral.optString("patientName")
+                        + "\nNÆ¡i tiáº¿p nháº­n " + referral.optString("destination")
+                        + ("URGENT".equals(referral.optString("urgency")) ? "\nMá»©c Ä‘á»™ Kháº©n cáº¥p"
+                            : ("OUTSIDE_CAPACITY".equals(referral.optString("urgency")) ? "\nMá»©c Ä‘á»™ VÆ°á»£t kháº£ nÄƒng thá»±c hiá»‡n" : ""))
+                        + "\nLÃ½ do " + referral.optString("reason")
+                        + "\nThá»i Ä‘iá»ƒm " + referral.optString("createdAt");
+                new AlertDialog.Builder(PatientAppointmentsActivity.this).setTitle("Phiáº¿u chuyá»ƒn viá»‡n")
+                        .setMessage(text).setPositiveButton("In hoáº·c lÆ°u PDF", (dialog, which) -> printReferral(text))
+                        .setNegativeButton("ÄÃ³ng", null).show();
             }
 
             @Override public void onError(String message) {
@@ -174,7 +174,7 @@ public class PatientAppointmentsActivity extends AppCompatActivity {
         document.setWebViewClient(new android.webkit.WebViewClient() {
             @Override public void onPageFinished(android.webkit.WebView view, String url) {
                 android.print.PrintManager manager = (android.print.PrintManager) getSystemService(PRINT_SERVICE);
-                if (manager != null) manager.print("Phiếu chuyển viện", view.createPrintDocumentAdapter("Phiếu chuyển viện"), null);
+                if (manager != null) manager.print("Phiáº¿u chuyá»ƒn viá»‡n", view.createPrintDocumentAdapter("Phiáº¿u chuyá»ƒn viá»‡n"), null);
             }
         });
         document.loadDataWithBaseURL(null, "<html><meta charset='utf-8'><body style='white-space:pre-line'>"
@@ -187,17 +187,17 @@ public class PatientAppointmentsActivity extends AppCompatActivity {
             return;
         }
         AlertDialog.Builder details = new AlertDialog.Builder(this)
-                .setTitle("Chi tiết lịch hẹn: " + appt.getAppointmentCode())
-                .setMessage("• Bác sĩ: " + appt.getDoctorName() + " (" + appt.getSpecialtyName() + ")\n" +
-                        "• Ngày khám: " + appt.getAppointmentDate() + "\n" +
-                        "• Khung giờ: " + appt.getTimeSlot() + "\n" +
-                        "• Trạng thái: " + appt.getStatus() + "\n" +
-                        "• Số thứ tự tiếp nhận: #" + (appt.getQueueNumber() > 0 ? appt.getQueueNumber() : "Chưa cấp") + "\n" +
-                        "• Triệu chứng: " + appt.getSymptoms() + "\n" +
-                        "• Thời gian đặt: " + appt.getCreatedAt())
-                .setPositiveButton("Đóng", null);
+                .setTitle("Chi tiáº¿t lá»‹ch háº¹n: " + appt.getAppointmentCode())
+                .setMessage("â€¢ BÃ¡c sÄ©: " + appt.getDoctorName() + " (" + appt.getSpecialtyName() + ")\n" +
+                        "â€¢ NgÃ y khÃ¡m: " + appt.getAppointmentDate() + "\n" +
+                        "â€¢ Khung giá»: " + appt.getTimeSlot() + "\n" +
+                        "â€¢ Tráº¡ng thÃ¡i: " + appt.getStatus() + "\n" +
+                        "â€¢ Sá»‘ thá»© tá»± tiáº¿p nháº­n: #" + (appt.getQueueNumber() > 0 ? appt.getQueueNumber() : "ChÆ°a cáº¥p") + "\n" +
+                        "â€¢ Triá»‡u chá»©ng: " + appt.getSymptoms() + "\n" +
+                        "â€¢ Thá»i gian Ä‘áº·t: " + appt.getCreatedAt())
+                .setPositiveButton("ÄÃ³ng", null);
         if (Appointment.STATUS_BOOKED.equals(appt.getStatus())) {
-            details.setNeutralButton("Đổi lịch", (dialog, which) -> openReschedule(appt));
+            details.setNeutralButton("Äá»•i lá»‹ch", (dialog, which) -> openReschedule(appt));
         }
         details.show();
     }
