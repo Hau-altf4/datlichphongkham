@@ -61,7 +61,7 @@ public class ServerDatabase {
         users.add(createUser(8, "Lễ Tân Trần Minh Quân", "letan2@gmail.com", "0900000007", "123456", "STAFF"));
         users.add(createUser(9, "Nguyễn Hữu Hậu", "benhnhan@gmail.com", "0912345678", "123456", "PATIENT"));
 
-        users.add(createUser(11, "Điều dưỡng thử nghiệm", "dieuduong@phongkham.test", "0900000011", "123456", "NURSE"));
+        users.add(createUser(11, "Phụ tá thử nghiệm", "dieuduong@phongkham.test", "0900000011", "123456", "NURSE"));
 
         users.add(createUser(12, "Kế toán thử nghiệm", "ketoan@phongkham.test", "0900000012", "123456", "ACCOUNTANT"));
 
@@ -740,14 +740,11 @@ public class ServerDatabase {
         if (!"ARRIVED".equals(oldStatus) || !Set.of("IN_PROGRESS", "NO_SHOW").contains(newStatus)) {
             return ClinicProtocol.error("BUSINESS_RULE", "Không thể chuyển lịch sang trạng thái yêu cầu.");
         }
-        if ("IN_PROGRESS".equals(newStatus) && !appointment.has("vitals")) {
-            return ClinicProtocol.error("BUSINESS_RULE", "Chờ phụ tá ghi dấu hiệu sinh tồn trước khi khám.");
-        }
         appointment.put("status", newStatus);
         return appointmentResult(appointment);
     }
 
-    static synchronized JSONObject checkInPatient(int appointmentId) {
+    static synchronized JSONObject checkInPatient(int appointmentId, String intakeNotes, JSONObject actor) {
         JSONObject appointment = findById(appointments, appointmentId);
         if (appointment == null) {
             return ClinicProtocol.error("NOT_FOUND", "Không tìm thấy lịch hẹn.");
@@ -759,6 +756,10 @@ public class ServerDatabase {
                 || appointment.optInt("queueNumber") != 0) {
             return ClinicProtocol.error("BUSINESS_RULE", "Chỉ tiếp nhận lịch trong ngày và chưa vào khám.");
         }
+        String safeIntakeNotes = intakeNotes == null ? "" : intakeNotes.trim();
+        if (safeIntakeNotes.length() > 2000) {
+            return ClinicProtocol.error("VALIDATION_ERROR", "Ghi chú phụ tá không được vượt quá 2.000 ký tự.");
+        }
 
         int nextQueue = appointments.stream()
                 .filter(a -> today.equals(a.optString("appointmentDate")))
@@ -766,6 +767,11 @@ public class ServerDatabase {
         appointment.put("queueNumber", nextQueue);
         appointment.put("arrivalTime", Instant.now().toString());
         appointment.put("status", "ARRIVED");
+        if (!safeIntakeNotes.isEmpty()) {
+            appointment.put("assistantNote", safeIntakeNotes);
+            appointment.put("assistantNoteBy", actor.optString("fullName"));
+            appointment.put("assistantNoteAt", Instant.now().toString());
+        }
         JSONObject result = appointmentResult(appointment);
         result.put("queueNumber", nextQueue);
         return result;
@@ -1176,6 +1182,8 @@ public class ServerDatabase {
         }
         context.put("previous", previous);
         context.put("amendments", amendments(appointmentId));
+        context.put("assistantNote", appointment.optString("assistantNote"));
+        context.put("assistantNoteBy", appointment.optString("assistantNoteBy"));
         context.put("serviceOrders", serviceOrdersForVisit(appointmentId));
         if (appointment.optJSONObject("vitals") != null) context.put("vitals", appointment.optJSONObject("vitals"));
         return ClinicProtocol.ok().put("data", context);

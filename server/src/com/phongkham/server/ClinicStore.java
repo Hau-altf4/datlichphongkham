@@ -48,6 +48,27 @@ final class ClinicStore {
 
     private ClinicStore() {}
 
+    static {
+        try {
+            Class.forName("org.sqlite.JDBC");
+        } catch (ClassNotFoundException ignored) {}
+    }
+
+    static boolean isPostgres() {
+        String sqliteProp = System.getProperty("clinic.db");
+        if (sqliteProp != null && !sqliteProp.isBlank()) return false;
+        String mode = System.getenv("CLINIC_DB_MODE");
+        if ("sqlite".equalsIgnoreCase(mode)) return false;
+        if ("postgres".equalsIgnoreCase(mode)) return true;
+        String envDb = System.getenv("CLINIC_DB");
+        if (envDb != null && !envDb.isBlank() && System.getenv("CLINIC_DB_URL") == null) return false;
+        return true;
+    }
+
+    static String displayDatabaseUrl() {
+        return isPostgres() ? ClinicPostgresStore.jdbcUrl() : URL;
+    }
+
     static Path databasePath() { return DATABASE; }
 
     private static Connection open() throws SQLException {
@@ -63,6 +84,10 @@ final class ClinicStore {
     }
 
     static void initialize() {
+        if (isPostgres()) {
+            ClinicPostgresStore.initialize();
+            return;
+        }
         try (Connection connection = open(); Statement statement = connection.createStatement()) {
             int version;
             try (ResultSet versions = statement.executeQuery("PRAGMA user_version")) {
@@ -75,7 +100,6 @@ final class ClinicStore {
                 connection.commit();
                 return;
             }
-            // Rebuilding the patients table preserves its name and inbound foreign keys.
             statement.execute("PRAGMA foreign_keys=OFF");
             connection.setAutoCommit(false);
             if (version == 0) {
@@ -136,6 +160,10 @@ final class ClinicStore {
 
     static void load(List<JSONObject> accounts, List<JSONObject> patients, List<JSONObject> specialties, List<JSONObject> doctors,
                      List<JSONObject> appointments, List<JSONObject> records, List<JSONObject> invoices, List<JSONObject> payments, List<JSONObject> audit) {
+        if (isPostgres()) {
+            ClinicPostgresStore.load(accounts, patients, specialties, doctors, appointments, records, invoices, payments, audit);
+            return;
+        }
         try (Connection connection = open()) {
             loadRows(connection, "SELECT json_object('code',code,'value',value) FROM clinic_settings", ServerDatabase.settings);
             loadRows(connection, "SELECT payload FROM accounts ORDER BY id", accounts);
@@ -178,6 +206,7 @@ final class ClinicStore {
     }
 
     static org.json.JSONArray catalog() {
+        if (isPostgres()) return ClinicPostgresStore.catalog();
         return jsonList("""
                 SELECT json_object('id',service_id,'code',service_code,'name',name,'type',service_type,
                     'bodyRegion',body_region,'fee',price,'specialtyId',coalesce(specialty_id,0),
@@ -186,6 +215,7 @@ final class ClinicStore {
     }
 
     static org.json.JSONArray rooms() {
+        if (isPostgres()) return ClinicPostgresStore.rooms();
         return jsonList("""
                 SELECT json_object('id',room_id,'code',room_code,'name',room_name,'type',room_type,
                     'status',status,'capacity',capacity) FROM rooms ORDER BY room_code
@@ -203,6 +233,7 @@ final class ClinicStore {
     }
 
     static org.json.JSONArray services(int specialty, String type) {
+        if (isPostgres()) return ClinicPostgresStore.services(specialty, type);
         try (Connection connection = open();
              PreparedStatement query = connection.prepareStatement("""
                      SELECT service_id,service_code,name,body_region,price,in_house
@@ -226,6 +257,7 @@ final class ClinicStore {
     }
 
     static int roomCapacity(String room) {
+        if (isPostgres()) return ClinicPostgresStore.roomCapacity(room);
         try (Connection connection = open();
              PreparedStatement query = connection.prepareStatement(
                      "SELECT capacity FROM rooms WHERE room_code=? AND status='ACTIVE'")) {
@@ -239,6 +271,7 @@ final class ClinicStore {
     }
 
     static org.json.JSONArray invoiceItems(int visitId) {
+        if (isPostgres()) return ClinicPostgresStore.invoiceItems(visitId);
         try (Connection connection = open();
              PreparedStatement query = connection.prepareStatement(
                      "SELECT description,quantity,unit_price,line_total FROM invoice_items WHERE invoice_id=? ORDER BY invoice_item_id")) {
@@ -256,6 +289,7 @@ final class ClinicStore {
     }
 
     static boolean deleteRoomByCode(String code) {
+        if (isPostgres()) return ClinicPostgresStore.deleteRoomByCode(code);
         try (Connection connection = open();
              PreparedStatement check = connection.prepareStatement("SELECT 1 FROM shift_assignments WHERE room=? LIMIT 1");
              PreparedStatement del = connection.prepareStatement("DELETE FROM rooms WHERE room_code=?")) {
@@ -271,6 +305,7 @@ final class ClinicStore {
     }
 
     static boolean deleteShiftById(int id) {
+        if (isPostgres()) return ClinicPostgresStore.deleteShiftById(id);
         try (Connection connection = open();
              PreparedStatement check = connection.prepareStatement("SELECT 1 FROM appointments WHERE assignment_id=? LIMIT 1");
              PreparedStatement del = connection.prepareStatement("DELETE FROM shift_assignments WHERE id=?")) {
@@ -286,6 +321,7 @@ final class ClinicStore {
     }
 
     static boolean deleteDoctorById(int id) {
+        if (isPostgres()) return ClinicPostgresStore.deleteDoctorById(id);
         try (Connection connection = open();
              PreparedStatement checkAppt = connection.prepareStatement("SELECT 1 FROM appointments WHERE doctor_id=? LIMIT 1");
              PreparedStatement checkShift = connection.prepareStatement("SELECT 1 FROM shift_assignments WHERE doctor_id=? LIMIT 1");
@@ -306,6 +342,7 @@ final class ClinicStore {
     }
 
     static boolean hasPermission(String role, String action) {
+        if (isPostgres()) return ClinicPostgresStore.hasPermission(role, action);
         try (Connection connection = open();
              PreparedStatement query = connection.prepareStatement("SELECT access FROM role_permissions WHERE role=? AND action=?")) {
             query.setString(1, role);
@@ -319,6 +356,7 @@ final class ClinicStore {
     }
 
     static String processedAction(int accountId, String requestId) {
+        if (isPostgres()) return ClinicPostgresStore.processedAction(accountId, requestId);
         try (Connection connection = open();
              PreparedStatement query = connection.prepareStatement(
                      "SELECT action FROM processed_requests WHERE account_id=? AND request_id=?")) {
@@ -335,6 +373,10 @@ final class ClinicStore {
     static void save(List<JSONObject> accounts, List<JSONObject> patients, List<JSONObject> specialties, List<JSONObject> doctors,
                      List<JSONObject> appointments, List<JSONObject> records, List<JSONObject> invoices, List<JSONObject> payments, List<JSONObject> audit,
                      int accountId, String requestId, String action) {
+        if (isPostgres()) {
+            ClinicPostgresStore.save(accounts, patients, specialties, doctors, appointments, records, invoices, payments, audit, accountId, requestId, action);
+            return;
+        }
         try (Connection connection = open()) {
             connection.setAutoCommit(false);
             try {

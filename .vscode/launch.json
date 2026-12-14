@@ -1,0 +1,41 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "1. Clinic Server (TCP + Swing Monitor + Docker PG)",
+      "request": "launch",
+      "mainClass": "com.phongkham.server.ServerMain",
+      "projectName": "server",
+      "env": {
+        "CLINIC_DB_URL": "jdbc:postgresql://localhost:5433/clinic_db",
+        "CLINIC_DB_USER": "postgres",
+        "CLINIC_DB_PASSWORD": "postgres",
+        "CLINIC_TEST_OTP_DIR": "${workspaceFolder}\\server\\test-otp"
+      }
+    },
+    {
+      "type": "java",
+      "name": "2. Clinic Desktop Client",
+      "request": "launch",
+      "mainClass": "com.phongkham.desktop.DesktopMain",
+      "projectName": "desktop"
+    },
+    {
+      "type": "java",
+      "name": "3. Clinic Desktop Client (Instance #2)",
+      "request": "launch",
+      "mainClass": "com.phongkham.desktop.DesktopMain",
+      "projectName": "desktop"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Run Server + Desktop Client",
+      "configurations": [
+        "1. Clinic Server (TCP + Swing Monitor + Docker PG)",
+        "2. Clinic Desktop Client"
+      ]
+    }
+  ]
+}

@@ -47,7 +47,7 @@ final class ClinicPermissions {
         put(m, "ACCOUNT_SET_ROLE", Map.of("OWNER", Access.TRANSACT));
 
         put(m, "APPOINTMENT_CANCEL", Map.of("PATIENT", Access.PROCESS, "STAFF", Access.PROCESS, "RECEPTIONIST", Access.PROCESS));
-        put(m, "APPOINTMENT_CHECK_IN", Map.of("STAFF", Access.PROCESS, "RECEPTIONIST", Access.PROCESS));
+        put(m, "APPOINTMENT_CHECK_IN", Map.of("STAFF", Access.PROCESS, "RECEPTIONIST", Access.PROCESS, "NURSE", Access.PROCESS));
         put(m, "APPOINTMENT_CREATE", Map.of("PATIENT", Access.PROCESS, "STAFF", Access.PROCESS, "RECEPTIONIST", Access.PROCESS));
         put(m, "APPOINTMENT_LIST_OWN", Map.of("PATIENT", Access.VIEW));
         put(m, "APPOINTMENT_RESCHEDULE", Map.of("PATIENT", Access.PROCESS, "STAFF", Access.PROCESS, "RECEPTIONIST", Access.PROCESS));
@@ -68,18 +68,18 @@ final class ClinicPermissions {
 
         put(m, "CLINICAL_GET_CONTEXT", Map.of("DOCTOR", Access.VIEW));
         put(m, "CLINICAL_NURSE_QUEUE", Map.of("NURSE", Access.VIEW));
-        put(m, "CLINICAL_SAVE_VITALS", Map.of("NURSE", Access.PROCESS));
         put(m, "CLINICAL_SERVICE_QUEUE", Map.of("NURSE", Access.VIEW));
         put(m, "CLINIC_SET_CANCELLATION_HOURS", Map.of("OWNER", Access.TRANSACT));
 
         put(m, "EMPLOYEE_LIST", Map.of("OWNER", Access.VIEW, "HR_MANAGER", Access.VIEW, "ACCOUNTANT", Access.VIEW));
         put(m, "EMPLOYEE_SAVE", Map.of("HR_MANAGER", Access.PROCESS));
+        put(m, "EMPLOYEE_REVIEW", Map.of("OWNER", Access.TRANSACT));
         put(m, "EMPLOYEE_SET_RATE", Map.of("OWNER", Access.TRANSACT));
 
         put(m, "FOLLOW_UP_CONTACT", Map.of("STAFF", Access.PROCESS, "RECEPTIONIST", Access.PROCESS));
         put(m, "FOLLOW_UP_LIST", Map.of("PATIENT", Access.VIEW, "STAFF", Access.VIEW, "RECEPTIONIST", Access.VIEW));
 
-        put(m, "GET_ALL_APPOINTMENTS", Map.of("STAFF", Access.VIEW, "RECEPTIONIST", Access.VIEW));
+        put(m, "GET_ALL_APPOINTMENTS", Map.of("STAFF", Access.VIEW, "RECEPTIONIST", Access.VIEW, "NURSE", Access.VIEW));
         put(m, "GET_AUDIT_LOGS", Map.of("OWNER", Access.VIEW, "ADMIN", Access.VIEW));
         putAll(m, "GET_AVAILABLE_SLOTS", Access.VIEW);
         putAll(m, "GET_CONSULTATION_SERVICES", Access.VIEW);

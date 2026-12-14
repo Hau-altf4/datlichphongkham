@@ -2,8 +2,9 @@ package com.phongkham.server;
 
 import org.json.JSONObject;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import java.awt.GraphicsEnvironment;
 import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -13,6 +14,7 @@ import java.io.OutputStreamWriter;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -23,12 +25,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class ServerMain {
     private static final int MAX_REQUEST_BYTES = 64 * 1024;
-    private static final int TIMEOUT_MS = configured("CLINIC_TIMEOUT_MS", 5000, 1000, 60000);
+    private static final int TIMEOUT_MS = configured("CLINIC_TIMEOUT_MS", 60000, 1000, 300000);
     private static final int BACKLOG = configured("CLINIC_QUEUE", 32, 4, 128);
     private static final Set<String> FILE_DOWNLOAD_ACTIONS = Set.of("DOWNLOAD_RECORD_FILE", "DOWNLOAD_REPORT_FILE");
 
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
-    private static volatile String bindHost = "127.0.0.1";
+    private static volatile String bindHost = "0.0.0.0";
+    private static volatile int activePort = 8888;
     private static volatile ServerSocket activeListener;
     private static volatile ThreadPoolExecutor activeWorkers;
     private static volatile ClinicJobs activeJobs;
@@ -43,7 +46,7 @@ public class ServerMain {
                 return;
             }
         }
-        String host = System.getenv().getOrDefault("CLINIC_BIND_HOST", "127.0.0.1");
+        String host = System.getenv().getOrDefault("CLINIC_BIND_HOST", "0.0.0.0");
         int port = Integer.parseInt(System.getenv().getOrDefault("CLINIC_PORT", "8888"));
         boolean tls = Boolean.parseBoolean(System.getenv().getOrDefault("CLINIC_TLS", "false"));
         if ("production".equalsIgnoreCase(System.getenv("CLINIC_PROFILE"))
@@ -51,11 +54,22 @@ public class ServerMain {
             throw new IllegalArgumentException("Môi trường vận hành yêu cầu TLS và kênh OTP đã cấu hình phù hợp.");
         }
 
+        ClinicServerMonitor.appendSystemLog("Khởi động Hệ thống quản lý Phòng khám Lê Lợi (TCP Server)");
         ServerDatabase.init();
+        ClinicServerMonitor.appendSystemLog("Kết nối CSDL: " + ClinicStore.displayDatabaseUrl());
         bindHost = host;
+        activePort = port;
 
         if (!noGui && !GraphicsEnvironment.isHeadless()) {
             SwingUtilities.invokeLater(() -> {
+                try {
+                    for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
+                        if ("Nimbus".equals(info.getName())) {
+                            UIManager.setLookAndFeel(info.getClassName());
+                            break;
+                        }
+                    }
+                } catch (Exception ignored) {}
                 ClinicServerFrame frame = new ClinicServerFrame(host, port, tls);
                 frame.setVisible(true);
             });
@@ -73,8 +87,14 @@ public class ServerMain {
         return bindHost;
     }
 
+    static int currentPort() {
+        return activePort;
+    }
+
     static synchronized void startServerAsync(String host, int port, boolean tls) {
         if (RUNNING.get()) return;
+        bindHost = host;
+        activePort = port;
         Thread serverThread = new Thread(() -> {
             try {
                 runServerLoop(host, port, tls);
@@ -103,11 +123,11 @@ public class ServerMain {
             activeWorkers.shutdownNow();
             activeWorkers = null;
         }
-        ClinicServerMonitor.appendSystemLog("[SERVER STOPPED] Đã đóng ServerSocket");
+        ClinicServerMonitor.appendSystemLog("Đã dừng lắng nghe cổng TCP " + activePort);
     }
 
     private static void runServerLoop(String host, int port, boolean tls) throws IOException {
-        int threads = configured("CLINIC_WORKERS", 8, 1, 32);
+        int threads = configured("CLINIC_WORKERS", 16, 1, 64);
         ThreadPoolExecutor workers = new ThreadPoolExecutor(threads, threads, 0, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(BACKLOG));
         ClinicMetrics.usePool(workers);
@@ -115,14 +135,15 @@ public class ServerMain {
             listener.setReuseAddress(true);
             listener.bind(new InetSocketAddress(host, port), BACKLOG);
             bindHost = host;
+            activePort = port;
             activeListener = listener;
             activeWorkers = workers;
             activeJobs = jobs;
             RUNNING.set(true);
-            String msg = "Máy chủ phòng khám đang lắng nghe tại " + host + ":" + port
-                    + " (LAN: " + ClinicServerMonitor.detectLanIps() + ")";
+            String msg = "Server đang lắng nghe cổng TCP " + port + " (ServerSocket " + host + ":" + port
+                    + ") · LAN: " + ClinicServerMonitor.detectLanIps();
             System.out.println(msg);
-            ClinicServerMonitor.appendSystemLog("[SERVER STARTED] " + msg);
+            ClinicServerMonitor.appendSystemLog(msg);
             while (RUNNING.get()) {
                 Socket socket;
                 try {
@@ -162,8 +183,7 @@ public class ServerMain {
 
     static void serve(Socket connection) {
         String clientIp = connection.getInetAddress() != null ? connection.getInetAddress().getHostAddress() : "unknown";
-        int remotePort = connection.getPort();
-        ClinicServerMonitor.onClientConnected(clientIp, remotePort);
+        ClinicServerMonitor.ActiveSocketSession session = ClinicServerMonitor.onSocketOpened(connection);
 
         try (Socket socket = connection) {
             if (ClinicServerMonitor.isIpLocked(clientIp)) {
@@ -173,9 +193,12 @@ public class ServerMain {
                         socket.getOutputStream(), StandardCharsets.UTF_8));
                 JSONObject blocked = ClinicProtocol.envelope("",
                         ClinicProtocol.error("FORBIDDEN", "Địa chỉ IP của bạn đang bị khóa bởi quản trị máy chủ."));
-                blockedOut.write(blocked.toString());
+                String payload = blocked.toString();
+                blockedOut.write(payload);
                 blockedOut.write('\n');
                 blockedOut.flush();
+                ClinicServerMonitor.recordOutboundPacket(session, "RESPONSE", "TCP_CONNECT",
+                        payload.getBytes(StandardCharsets.UTF_8).length, payload);
                 return;
             }
 
@@ -183,28 +206,51 @@ public class ServerMain {
             InputStream in = socket.getInputStream();
             OutputStream rawOut = socket.getOutputStream();
             BufferedWriter out = new BufferedWriter(new OutputStreamWriter(rawOut, StandardCharsets.UTF_8));
-            for (int count = 0; count < 16; count++) {
-                String line = readLine(in);
+
+            while (!socket.isClosed()) {
+                String line;
+                try {
+                    line = readLine(in);
+                } catch (SocketTimeoutException idle) {
+                    return;
+                }
                 if (line == null) return;
+
                 long started = System.nanoTime();
+                int inBytes = line.getBytes(StandardCharsets.UTF_8).length;
                 String action = "-";
                 String requestId = "";
-                String userLabel = null;
-                JSONObject response;
+                String account = "";
+                String role = "";
+                String maskedReq = ClinicServerMonitor.maskJson(line);
+
                 try {
                     String trimmed = line.trim();
                     if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+                        ClinicServerMonitor.recordInboundPacket(session, "-", inBytes, line);
                         throw new IllegalArgumentException("Khung JSON không hợp lệ");
                     }
                     JSONObject req = new JSONObject(line);
                     action = req.optString("action", "-");
                     requestId = req.optString("requestId", "");
-                    response = ClinicProtocol.handle(req, clientIp);
+                    ClinicServerMonitor.updateSessionToken(session, req.optString("token", ""));
+                    ClinicServerMonitor.recordInboundPacket(session, action, inBytes, line);
+
+                    JSONObject tokenActor = ClinicProtocol.sessionActor(req.optString("token"));
+                    if (tokenActor != null) {
+                        account = tokenActor.optString("email", tokenActor.optString("phone"));
+                        role = tokenActor.optString("role");
+                    }
+
+                    JSONObject response = ClinicProtocol.handle(req, clientIp);
+                    ClinicServerMonitor.updateSessionToken(session, response.optString("token", ""));
                     JSONObject userObj = response.optJSONObject("user");
                     if (userObj != null) {
-                        userLabel = userObj.optString("email", userObj.optString("fullName"))
-                                + " (" + userObj.optString("role") + ")";
+                        account = userObj.optString("email", userObj.optString("fullName"));
+                        role = userObj.optString("role");
                     }
+                    ClinicServerMonitor.updateSessionIdentity(session, account, role);
+
                     long elapsedMs = Math.max(1, (System.nanoTime() - started) / 1_000_000);
                     boolean ok = "SUCCESS".equals(response.optString("status"));
 
@@ -217,37 +263,40 @@ public class ServerMain {
                         rawOut.write(header.getBytes(StandardCharsets.UTF_8));
                         rawOut.write(bytes);
                         rawOut.flush();
-                        ClinicServerMonitor.recordFilePacket(clientIp, remotePort, action, userLabel,
-                                fileName, bytes.length, true, elapsedMs, "OK", requestId, "");
+                        ClinicServerMonitor.recordOutboundPacket(session, "FILE", action, bytes.length,
+                                "{\"fileName\":\"" + fileName + "\",\"bytes\":" + bytes.length + "}");
+                        ClinicServerMonitor.recordActionOutcome(session, clientIp, account, role, action, requestId,
+                                true, elapsedMs, "OK", "Truyền tệp " + fileName, maskedReq, true);
                         continue;
                     }
 
-                    out.write(response.toString());
+                    String respStr = response.toString();
+                    out.write(respStr);
                     out.write('\n');
                     out.flush();
+                    int outBytes = respStr.getBytes(StandardCharsets.UTF_8).length;
+                    boolean isUpload = "UPLOAD_CLINIC_FILE".equals(action);
+                    ClinicServerMonitor.recordOutboundPacket(session, isUpload ? "FILE" : "RESPONSE", action, outBytes, respStr);
 
-                    if ("UPLOAD_CLINIC_FILE".equals(action)) {
-                        JSONObject fileData = response.optJSONObject("data");
-                        String fName = fileData != null ? fileData.optString("fileName", "-") : "-";
-                        long fSize = fileData != null ? fileData.optLong("sizeBytes", 0) : 0;
-                        ClinicServerMonitor.recordFilePacket(clientIp, remotePort, action, userLabel, fName, fSize,
-                                ok, elapsedMs, response.optString("errorCode"), requestId, response.optString("message"));
-                    } else {
-                        String summary = ok ? response.optString("message", "") : response.optString("message");
-                        if (summary.length() > 80) summary = summary.substring(0, 80) + "...";
-                        ClinicServerMonitor.recordStringPacket(clientIp, remotePort, action, userLabel,
-                                ok, elapsedMs, response.optString("errorCode"), requestId,
-                                response.optString("message"), summary);
+                    String msg = response.optString("message", "");
+                    if (msg.isEmpty() && ok && userObj != null) {
+                        msg = "Xin chào " + userObj.optString("fullName");
                     }
+                    ClinicServerMonitor.recordActionOutcome(session, clientIp, account, role, action, requestId,
+                            ok, elapsedMs, response.optString("errorCode"), msg, maskedReq, isUpload);
                 } catch (org.json.JSONException | IllegalArgumentException e) {
                     long elapsedMs = Math.max(1, (System.nanoTime() - started) / 1_000_000);
-                    response = ClinicProtocol.envelope(requestId,
+                    JSONObject response = ClinicProtocol.envelope(requestId,
                             ClinicProtocol.error("VALIDATION_ERROR", "Thông điệp JSON không hợp lệ."));
-                    out.write(response.toString());
+                    String respStr = response.toString();
+                    out.write(respStr);
                     out.write('\n');
                     out.flush();
-                    ClinicServerMonitor.recordStringPacket(clientIp, remotePort, action, null, false, elapsedMs,
-                            "VALIDATION_ERROR", requestId, "Thông điệp JSON không hợp lệ: " + e.getMessage(), "");
+                    ClinicServerMonitor.recordOutboundPacket(session, "RESPONSE", action,
+                            respStr.getBytes(StandardCharsets.UTF_8).length, respStr);
+                    ClinicServerMonitor.recordActionOutcome(session, clientIp, account, role, action, requestId,
+                            false, elapsedMs, "VALIDATION_ERROR",
+                            "Thông điệp JSON không hợp lệ: " + e.getMessage(), maskedReq, false);
                 }
             }
         } catch (java.net.ProtocolException oversizedRequest) {
@@ -261,7 +310,7 @@ public class ServerMain {
                         "Hết thời gian chờ đọc gói tin (SocketTimeout): " + msg);
             }
         } finally {
-            ClinicServerMonitor.onClientDisconnected(clientIp);
+            ClinicServerMonitor.onSocketClosed(session);
         }
     }
 
