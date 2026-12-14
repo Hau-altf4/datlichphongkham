@@ -56,7 +56,7 @@ final class ClinicOperations {
         String status = data.optString("status", "ACTIVE");
         if (name.isEmpty() || name.length() > 150 || !phone.matches("0[35789][0-9]{8}")
                 || !Set.of("ADMIN", "DOCTOR", "NURSE", "STAFF", "ACCOUNTANT", "FACILITY", "HR_MANAGER", "OPS_MANAGER").contains(type)
-                || !Set.of("ACTIVE", "INACTIVE").contains(status)) return invalid("Kiểm tra họ tên, SĐT, loại và trạng thái nhân sự.");
+                || !Set.of("ACTIVE", "INACTIVE", "PENDING", "REJECTED").contains(status)) return invalid("Kiểm tra họ tên, SĐT, loại và trạng thái nhân sự.");
         if (employee != null && employee.optInt("accountId") > 0
                 && (!employee.optString("employeeType").equals(type) || "INACTIVE".equals(status))) {
             return ClinicProtocol.error("BUSINESS_RULE", "Chủ hoặc Admin phải xử lý riêng trạng thái của tài khoản liên kết.");
@@ -82,6 +82,17 @@ final class ClinicOperations {
         JSONObject before = new JSONObject().put("shiftRate", row.optLong("shiftRate"));
         row.put("shiftRate", rate);
         return changed(row, before, new JSONObject().put("shiftRate", rate));
+    }
+
+    static JSONObject reviewEmployee(int id, boolean approved, JSONObject actor) {
+        JSONObject employee = find(employees, id);
+        if (employee == null) return notFound();
+        if (!"PENDING".equals(employee.optString("status"))) {
+            return ClinicProtocol.error("BUSINESS_RULE", "Đề xuất nhân sự này đã được xử lý.");
+        }
+        String next = approved ? "ACTIVE" : "REJECTED";
+        employee.put("status", next).put("reviewer", actor.optInt("id")).put("reviewedAt", Instant.now().toString());
+        return changed(employee, new JSONObject().put("status", "PENDING"), new JSONObject().put("status", next));
     }
 
     static JSONObject addAsset(JSONObject data) {
@@ -186,13 +197,13 @@ final class ClinicOperations {
         }
         String decision = data.optString("decision");
         String note = data.optString("note").trim();
-        if (!Set.of("APPROVED", "REJECTED").contains(decision) || note.isEmpty() || note.length() > 1000) {
-            return invalid("Cần chọn kết quả và ghi lý do duyệt hoặc từ chối.");
+        if (!Set.of("APPROVED", "REJECTED").contains(decision) || note.length() > 1000) {
+            return invalid("Kết quả xử lý đề xuất không hợp lệ.");
         }
-        long limit = "APPROVED".equals(decision) ? data.optLong("approvedLimit", -1) : 0;
+        long limit = "APPROVED".equals(decision) ? data.optLong("approvedLimit", 100_000_000L) : 0;
         if (limit < 0 || limit > 100_000_000L) return invalid("Nhập hạn mức chi được duyệt.");
         proposal.put("approvedLimit", limit);
-        proposal.put("status", decision).put("reviewNote", note).put("reviewer", actor.optInt("id"))
+        proposal.put("status", decision).put("reviewNote", note.isBlank() ? ("APPROVED".equals(decision) ? "Đã duyệt" : "Không duyệt") : note).put("reviewer", actor.optInt("id"))
                 .put("reviewedAt", Instant.now().toString());
         ServerDatabase.notifyAccount(proposal.optInt("author"), "Đề xuất đã được xử lý", "Đề xuất #" + proposal.optInt("id"));
         return changed(proposal, new JSONObject().put("status", "PENDING"), new JSONObject().put("status", decision).put("approvedLimit", limit));

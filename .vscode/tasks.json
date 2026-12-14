@@ -1,0 +1,35 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Run Clinic Server",
+      "type": "shell",
+      "command": ".\\server\\RunServer.bat",
+      "problemMatcher": [],
+      "isBackground": true
+    },
+    {
+      "label": "Run Clinic Desktop Client",
+      "type": "shell",
+      "command": ".\\desktop\\RunDesktop.bat",
+      "problemMatcher": [],
+      "isBackground": true
+    },
+    {
+      "label": "Run All Tests (Server + Desktop)",
+      "type": "shell",
+      "command": "if exist \"D:\\DAU_2027\\Lap trinh di dong\\jbr\\bin\\java.exe\" (set \"JAVA_HOME=D:\\DAU_2027\\Lap trinh di dong\\jbr\") & .\\gradlew.bat :server:test :desktop:test",
+      "options": {
+        "shell": {
+          "executable": "cmd.exe",
+          "args": ["/c"]
+        }
+      },
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}

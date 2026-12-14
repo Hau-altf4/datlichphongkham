@@ -43,11 +43,15 @@ final class ClinicMetrics {
         JSONObject view = new JSONObject().put("status", "RUNNING").put("actions", actions)
                 .put("rejectedConnections", rejected.sum()).put("activeWorkers", current == null ? 0 : current.getActiveCount())
                 .put("queuedRequests", current == null ? 0 : current.getQueue().size());
-        try {
-            Path database = ClinicStore.databasePath();
-            view.put("databaseBytes", Files.size(database)).put("usableDisk", Files.getFileStore(database).getUsableSpace());
-        } catch (java.io.IOException ex) {
-            view.put("databaseBytes", -1);
+        if (ClinicStore.isPostgres()) {
+            view.put("databaseMode", "POSTGRESQL").put("databaseUrl", ClinicStore.displayDatabaseUrl());
+        } else {
+            try {
+                Path database = ClinicStore.databasePath();
+                view.put("databaseBytes", Files.size(database)).put("usableDisk", Files.getFileStore(database).getUsableSpace());
+            } catch (java.io.IOException ex) {
+                view.put("databaseBytes", -1);
+            }
         }
         String backup = System.getenv("CLINIC_BACKUP_DIR");
         if (backup != null && Files.isDirectory(Path.of(backup))) {

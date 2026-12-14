@@ -477,6 +477,70 @@ public class ClinicWorkflowTest {
         }
     }
 
+    @Test
+    public void ipLockErrorLogTcpFileAndAdminFlowsWorkOverSocket() throws Exception {
+        String admin = login("admin@gmail.com");
+        String owner = login("chuphongkham@gmail.com");
+        assertOk(call("ADMIN_DASHBOARD_SUMMARY", admin, new JSONObject()));
+        assertOk(call("GET_AUDIT_LOGS", admin, new JSONObject()));
+        assertOk(call("CLINIC_CONFIG_SET", admin, new JSONObject()
+                .put("maxPatientsPerSlot", 4).put("minHoursCancel", 3).put("clinicName", "Phòng Khám Lê Lợi TCP")));
+        JSONObject cfg = call("CLINIC_CONFIG_GET", admin, new JSONObject());
+        assertOk(cfg);
+        assertEquals(4, cfg.getJSONObject("data").getInt("maxPatientsPerSlot"));
+        assertOk(call("OWNER_DOCTOR_INCOME_LIST", owner, new JSONObject()));
+        assertOk(call("OWNER_STAFF_SCHEDULE", owner, new JSONObject().put("date", "2026-11-30")));
+
+        // Kiểm tra Lock IP & Log lỗi và truyền File qua TCP Socket thật
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (ServerSocket listener = new ServerSocket(0, 4, InetAddress.getLoopbackAddress())) {
+            var worker = executor.submit(() -> {
+                for (int i = 0; i < 3; i++) ServerMain.serve(listener.accept());
+                return null;
+            });
+
+            ClinicServerMonitor.lockIp("127.0.0.1", "Kiểm thử khóa IP");
+            try (Socket blocked = new Socket(listener.getInetAddress(), listener.getLocalPort())) {
+                blocked.setSoTimeout(5000);
+                var in = new BufferedReader(new InputStreamReader(blocked.getInputStream(), StandardCharsets.UTF_8));
+                JSONObject res = new JSONObject(in.readLine());
+                assertEquals("FORBIDDEN", res.getString("errorCode"));
+            }
+            assertTrue(ClinicServerMonitor.snapshotErrors().stream().anyMatch(e -> "IP_BLOCKED".equals(e.errorCode)));
+
+            ClinicServerMonitor.unlockIp("127.0.0.1");
+            try (Socket fileClient = new Socket(listener.getInetAddress(), listener.getLocalPort())) {
+                fileClient.setSoTimeout(5000);
+                JSONObject req = new JSONObject().put("version", 1).put("requestId", UUID.randomUUID().toString())
+                        .put("timestamp", Instant.now().toString()).put("action", "DOWNLOAD_REPORT_FILE")
+                        .put("token", admin).put("data", new JSONObject());
+                fileClient.getOutputStream().write((req + "\n").getBytes(StandardCharsets.UTF_8));
+                fileClient.getOutputStream().flush();
+                var in = new BufferedReader(new InputStreamReader(fileClient.getInputStream(), StandardCharsets.UTF_8));
+                String header = in.readLine();
+                assertNotNull(header);
+                assertTrue(header.startsWith("FILE:bao_cao_phong_kham_"));
+            }
+            try (Socket uploadClient = new Socket(listener.getInetAddress(), listener.getLocalPort())) {
+                uploadClient.setSoTimeout(5000);
+                String b64 = java.util.Base64.getEncoder().encodeToString("Du lieu TCP File".getBytes(StandardCharsets.UTF_8));
+                JSONObject req = new JSONObject().put("version", 1).put("requestId", UUID.randomUUID().toString())
+                        .put("timestamp", Instant.now().toString()).put("action", "UPLOAD_CLINIC_FILE")
+                        .put("token", admin).put("data", new JSONObject().put("fileName", "test-tcp.txt").put("contentBase64", b64));
+                uploadClient.getOutputStream().write((req + "\n").getBytes(StandardCharsets.UTF_8));
+                uploadClient.getOutputStream().flush();
+                var in = new BufferedReader(new InputStreamReader(uploadClient.getInputStream(), StandardCharsets.UTF_8));
+                JSONObject res = new JSONObject(in.readLine());
+                assertOk(res);
+                assertEquals("test-tcp.txt", res.getJSONObject("data").getString("fileName"));
+            }
+            worker.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            ClinicServerMonitor.unlockIp("127.0.0.1");
+            executor.shutdownNow();
+        }
+    }
+
     private static String login(String account) {
         JSONObject response = call("AUTH_LOGIN", "", new JSONObject().put("account", account).put("password", "123456"));
         assertOk(response);

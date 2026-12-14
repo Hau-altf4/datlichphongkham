@@ -28,6 +28,17 @@ final class ClinicProtocol {
 
     private ClinicProtocol() {}
 
+    static synchronized JSONObject sessionActor(String token) {
+        if (token == null || token.isBlank()) return null;
+        Session session = SESSIONS.get(token);
+        if (session == null || session.expiresAt <= Instant.now().getEpochSecond()) return null;
+        return ServerDatabase.activeAccount(session.accountId);
+    }
+
+    static synchronized void revokeSession(String token) {
+        if (token != null && !token.isBlank()) SESSIONS.remove(token);
+    }
+
     static synchronized JSONObject handle(JSONObject request, String clientAddress) {
         String requestId = request.optString("requestId");
         JSONObject response;
@@ -94,6 +105,10 @@ final class ClinicProtocol {
             return error("UNAUTHENTICATED", "Phiên đã hết hạn. Vui lòng đăng nhập lại.");
         }
         if (!session.allow(now)) return error("RATE_LIMIT", "Quá nhiều yêu cầu. Vui lòng thử lại sau.");
+        if ("SYS_PING".equals(action)) {
+            return ok().put("message", "pong")
+                    .put("data", new JSONObject().put("serverTime", Instant.now().toString()));
+        }
         int accountId = actor.optInt("id");
         String role = actor.optString("role");
         if (actor.optBoolean("mustChangePassword") && !Set.of("AUTH_CHANGE_PASSWORD", "AUTH_LOGOUT").contains(action)) {
@@ -148,7 +163,8 @@ final class ClinicProtocol {
             case "PATIENT_LOOKUP":
                 return isReceptionist(role) ? ServerDatabase.lookupPatient(data) : forbidden();
             case "GET_ALL_APPOINTMENTS":
-                return isReceptionist(role) ? ServerDatabase.getAllAppointments(data.optString("date")) : forbidden();
+                return (isReceptionist(role) || "NURSE".equals(role))
+                        ? ServerDatabase.getAllAppointments(data.optString("date")) : forbidden();
             case "NOTIFICATION_LIST":
                 return ServerDatabase.getNotifications(accountId);
             case "FOLLOW_UP_LIST":
@@ -201,6 +217,39 @@ final class ClinicProtocol {
                 return java.util.Set.of("OWNER", "ADMIN").contains(role) ? ServerDatabase.getAccounts(actor) : forbidden();
             case "GET_AUDIT_LOGS":
                 return auditedRead(action, data, requestId, actor, ServerDatabase.getAuditLogs(data));
+            case "ADMIN_DASHBOARD_SUMMARY":
+                return ClinicExtensions.dashboardSummary();
+            case "CLINIC_CONFIG_GET":
+                return ClinicExtensions.getClinicConfig();
+            case "ADMIN_SHIFT_LIST":
+                return ClinicExtensions.listAdminShifts(data.optString("date"));
+            case "OWNER_DOCTOR_INCOME_LIST":
+                return ClinicExtensions.ownerDoctorIncomeList();
+            case "OWNER_INVOICE_LIST":
+                return ClinicExtensions.ownerInvoiceList();
+            case "OWNER_STAFF_SCHEDULE":
+                return ClinicExtensions.ownerStaffSchedule(data.optString("date"));
+            case "DOCTOR_DAY_SLOTS_LIST":
+                return ClinicExtensions.getDoctorDaySlots(data, actor);
+            case "REVIEW_GET":
+                return ClinicExtensions.getReview(data.optInt("appointmentId"));
+            case "DOWNLOAD_RECORD_FILE":
+                return ClinicExtensions.downloadRecordFile(data.optInt("appointmentId"), actor);
+            case "DOWNLOAD_REPORT_FILE":
+                return ClinicExtensions.downloadReportFile();
+            case "DOCTOR_SAVE":
+            case "DOCTOR_DELETE":
+            case "CLINIC_CONFIG_SET":
+            case "ROOM_DELETE":
+            case "ADMIN_SHIFT_SAVE":
+            case "ADMIN_SHIFT_DELETE":
+            case "DOCTOR_COMMISSION_SET":
+            case "DOCTOR_PAYOUT_LOG":
+            case "OWNER_INVOICE_COLLECT":
+            case "DOCTOR_LEAVE_SET":
+            case "DOCTOR_SLOT_TOGGLE":
+            case "REVIEW_SAVE":
+            case "UPLOAD_CLINIC_FILE":
             case "APPOINTMENT_CREATE":
             case "APPOINTMENT_CANCEL":
             case "APPOINTMENT_RESCHEDULE":
@@ -236,6 +285,7 @@ final class ClinicProtocol {
             case "CATALOG_SERVICE_SAVE":
             case "ROOM_SAVE":
             case "EMPLOYEE_SAVE":
+            case "EMPLOYEE_REVIEW":
             case "EMPLOYEE_SET_RATE":
             case "ASSET_ADD":
             case "ASSET_COUNT":
@@ -283,11 +333,57 @@ final class ClinicProtocol {
                 result = ClinicCatalog.stageService(data);
                 break;
             case "ROOM_SAVE":
-                result = ClinicCatalog.stageRoom(data);
+                result = "ADMIN".equals(role)
+                        ? ClinicExtensions.saveRoomFlexible(data)
+                        : ClinicCatalog.stageRoom(data);
+                break;
+            case "ROOM_DELETE":
+                result = ClinicExtensions.deleteRoom(data.optString("code"));
+                break;
+            case "DOCTOR_SAVE":
+                result = ClinicExtensions.saveDoctor(data, actor);
+                break;
+            case "DOCTOR_DELETE":
+                result = ClinicExtensions.deleteDoctor(data.optInt("id"));
+                break;
+            case "CLINIC_CONFIG_SET":
+                result = ClinicExtensions.setClinicConfig(data);
+                break;
+            case "ADMIN_SHIFT_SAVE":
+                result = ClinicExtensions.saveAdminShift(data);
+                break;
+            case "ADMIN_SHIFT_DELETE":
+                result = ClinicExtensions.deleteAdminShift(data.optInt("id"));
+                break;
+            case "DOCTOR_COMMISSION_SET":
+                result = ClinicExtensions.setDoctorCommission(data.optInt("doctorId"), data.optInt("rate", -1));
+                break;
+            case "DOCTOR_PAYOUT_LOG":
+                result = ok().put("objectId", data.optInt("doctorId"))
+                        .put("after", new JSONObject().put("amount", data.optDouble("amount")));
+                break;
+            case "OWNER_INVOICE_COLLECT":
+                result = ClinicExtensions.ownerInvoiceCollect(data.optInt("appointmentId"), actor);
+                break;
+            case "DOCTOR_LEAVE_SET":
+                result = ClinicExtensions.setDoctorLeave(data, actor);
+                break;
+            case "DOCTOR_SLOT_TOGGLE":
+                result = ClinicExtensions.toggleDoctorSlot(data, actor);
+                break;
+            case "REVIEW_SAVE":
+                result = ClinicExtensions.saveReview(data, actor);
+                break;
+            case "UPLOAD_CLINIC_FILE":
+                result = ClinicExtensions.uploadClinicFile(data);
                 break;
             case "EMPLOYEE_SAVE":
                 if (!"HR_MANAGER".equals(role)) return forbidden();
                 result = ClinicOperations.saveEmployee(data);
+                break;
+            case "EMPLOYEE_REVIEW":
+                if (!"OWNER".equals(role) || !(data.opt("approved") instanceof Boolean)) return forbidden();
+                result = ClinicOperations.reviewEmployee(data.optInt("id"), data.optBoolean("approved"), actor);
                 break;
             case "EMPLOYEE_SET_RATE":
                 if (!"OWNER".equals(role)) return forbidden();
@@ -414,8 +510,8 @@ final class ClinicProtocol {
                 result = ServerDatabase.cancelAppointment(appointmentId, data.optString("reason"), actor);
                 break;
             case "APPOINTMENT_CHECK_IN":
-                if (!isReceptionist(role)) return forbidden();
-                result = ServerDatabase.checkInPatient(appointmentId);
+                if (!isReceptionist(role) && !"NURSE".equals(role)) return forbidden();
+                result = ServerDatabase.checkInPatient(appointmentId, data.optString("intakeNotes"), actor);
                 break;
             case "APPOINTMENT_UPDATE_STATUS":
                 if (!"DOCTOR".equals(role) || !ServerDatabase.canReadRecord(actor, appointmentId)) return forbidden();
@@ -445,9 +541,7 @@ final class ClinicProtocol {
                 result = ServerDatabase.payInvoice(appointmentId, data, actor);
                 break;
             case "CLINICAL_SAVE_VITALS":
-                if (!"NURSE".equals(role)) return forbidden();
-                result = ServerDatabase.saveVitals(data, actor);
-                break;
+                return forbidden();
             case "MEDICAL_RECORD_FINALIZE":
                 if (!"DOCTOR".equals(role) || !ServerDatabase.canReadRecord(actor, appointmentId)) return forbidden();
                 result = ServerDatabase.saveMedicalRecord(data);

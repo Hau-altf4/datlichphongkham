@@ -13,8 +13,26 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     implementation 'org.json:json:20250517'
     implementation 'org.xerial:sqlite-jdbc:3.46.1.0'
+    implementation 'org.postgresql:postgresql:42.7.4'
 }
 
 application {
     mainClass = 'com.phongkham.server.ServerMain'
+}
+
+tasks.register('serverJar', Jar) {
+    group = 'build'
+    description = 'Packages a runnable fat JAR at server/target/clinic-server.jar'
+    archiveFileName = 'clinic-server.jar'
+    destinationDirectory = file("$projectDir/target")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes 'Main-Class': 'com.phongkham.server.ServerMain'
+    }
+    from sourceSets.main.output
+    dependsOn configurations.runtimeClasspath
+    from {
+        configurations.runtimeClasspath.filter { it.name.endsWith('jar') }.collect { zipTree(it) }
+    }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
 }

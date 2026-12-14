@@ -5,10 +5,16 @@
 .DS_Store
 /build
 /server/bin/
+/server/build/
+/server/target/
+/server/files/
+/desktop/bin/
+/desktop/build/
+/desktop/target/
+/desktop/tcp_downloads/
 /captures
 .externalNativeBuild
 .cxx
 local.properties
 /server/clinic.db*
-/server/build/
 /server/test-otp/
